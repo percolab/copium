@@ -1,6 +1,6 @@
 use std::ptr;
 
-use crate::deepcopy;
+use crate::deepcopy::{self, Borrowed};
 use crate::py::{self, *};
 
 unsafe extern "C" fn py_replicate(
@@ -61,7 +61,7 @@ unsafe extern "C" fn py_replicate(
 
         for i in 0..n as Py_ssize_t {
             let memo = crate::memo::pymemo_alloc();
-            let copy = deepcopy::deepcopy(obj, &mut *memo);
+            let copy = deepcopy::deepcopy(Borrowed(obj), &mut *memo);
             (*memo).reset();
             let Some(copy) = copy else {
                 out.decref();

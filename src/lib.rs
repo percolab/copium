@@ -20,6 +20,7 @@ mod py;
 mod recursion;
 mod reduce;
 mod state;
+use deepcopy::Borrowed;
 use crate::memo::PyMemoObject;
 use memo::{AnyMemo, DictMemo};
 use py::*;
@@ -151,7 +152,7 @@ pub(crate) unsafe extern "C" fn py_deepcopy(
                 if unlikely(pm.is_null()) {
                     return ptr::null_mut();
                 }
-                let result = deepcopy::deepcopy(obj, &mut *pm);
+                let result = deepcopy::deepcopy(Borrowed(obj), &mut *pm);
                 memo::cleanup_memo(pm, is_tss);
                 return result.into_raw();
             }
@@ -161,7 +162,7 @@ pub(crate) unsafe extern "C" fn py_deepcopy(
                 return ptr::null_mut();
             };
             let mut m = DictMemo::new(dict.into_ptr().cast());
-            let result = deepcopy::deepcopy(obj, &mut m);
+            let result = deepcopy::deepcopy(Borrowed(obj), &mut m);
             drop(m);
             dict.decref();
             return result.into_raw();
@@ -170,19 +171,19 @@ pub(crate) unsafe extern "C" fn py_deepcopy(
         let memo_type = memo_arg.class();
 
         if let Some(memo) = PyMemoObject::cast_exact(memo_arg, memo_type) {
-            let result = deepcopy::deepcopy(obj, &mut *memo);
+            let result = deepcopy::deepcopy(Borrowed(obj), &mut *memo);
             return result.into_raw();
         }
 
         if let Some(memo) = PyDictObject::cast_exact(memo_arg, memo_type) {
             let mut m = DictMemo::new(memo);
-            let result = deepcopy::deepcopy(obj, &mut m);
+            let result = deepcopy::deepcopy(Borrowed(obj), &mut m);
             return result.into_raw();
         }
 
         // Any other mapping-like object
         let mut m = AnyMemo::new(memo_arg);
-        let result = deepcopy::deepcopy(obj, &mut m);
+        let result = deepcopy::deepcopy(Borrowed(obj), &mut m);
         result.into_raw()
     }
 }

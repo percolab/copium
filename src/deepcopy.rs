@@ -11,6 +11,51 @@ trait PyDeepCopy {
     unsafe fn deepcopy<M: Memo>(self, memo: &mut M, probe: M::Probe) -> PyResult;
 }
 
+#[repr(transparent)]
+#[derive(Clone, Copy)]
+pub(crate) struct Borrowed(pub(crate) *mut PyObject);
+
+#[repr(transparent)]
+pub(crate) struct Donated(pub(crate) *mut PyObject);
+
+pub(crate) unsafe trait PyRef {
+    fn as_ptr(&self) -> *mut PyObject;
+    unsafe fn into_atomic_return(self) -> NonNull<PyObject>;
+    unsafe fn release(self);
+}
+
+unsafe impl PyRef for Borrowed {
+    #[inline(always)]
+    fn as_ptr(&self) -> *mut PyObject {
+        self.0
+    }
+
+    #[inline(always)]
+    unsafe fn into_atomic_return(self) -> NonNull<PyObject> {
+        self.0.newref()
+    }
+
+    #[inline(always)]
+    unsafe fn release(self) {}
+}
+
+unsafe impl PyRef for Donated {
+    #[inline(always)]
+    fn as_ptr(&self) -> *mut PyObject {
+        self.0
+    }
+
+    #[inline(always)]
+    unsafe fn into_atomic_return(self) -> NonNull<PyObject> {
+        NonNull::new_unchecked(self.0)
+    }
+
+    #[inline(always)]
+    unsafe fn release(self) {
+        self.0.decref();
+    }
+}
+
 macro_rules! protect_stack {
     ($expr:expr) => {{
         if unlikely(crate::recursion::enter() < 0) {
@@ -64,50 +109,57 @@ unsafe fn is_postmemo_atomic<M: Memo>(cls: *mut PyTypeObject) -> bool {
 }
 
 #[inline(always)]
-pub unsafe fn deepcopy<M: Memo>(object: *mut PyObject, memo: &mut M) -> PyResult {
+pub unsafe fn deepcopy<R: PyRef, M: Memo>(object: R, memo: &mut M) -> PyResult {
     unsafe {
-        let cls = object.class();
+        let object_pointer = object.as_ptr();
+        let object_class = object_pointer.class();
 
-        if likely(is_prememo_atomic::<M>(cls)) {
-            return Some(object.newref());
+        if likely(is_prememo_atomic::<M>(object_class)) {
+            return Some(object.into_atomic_return());
         }
 
-        let (probe, found) = memo.recall(object);
+        let (probe, found) = memo.recall(object_pointer);
         if !found.is_null() {
+            object.release();
             return Some(NonNull::new_unchecked(found));
         }
         if M::RECALL_CAN_ERROR && unlikely(!py::err::occurred().is_null()) {
+            object.release();
             return None;
         }
 
-        if let Some(object) = PyTupleObject::cast_exact(object, cls) {
-            return protect_stack!(object.deepcopy(memo, probe));
+        object.release();
+
+        if let Some(tuple_object) = PyTupleObject::cast_exact(object_pointer, object_class) {
+            return protect_stack!(tuple_object.deepcopy(memo, probe));
         }
-        if let Some(object) = PyDictObject::cast_exact(object, cls) {
-            return protect_stack!(object.deepcopy(memo, probe));
+        if let Some(dict_object) = PyDictObject::cast_exact(object_pointer, object_class) {
+            return protect_stack!(dict_object.deepcopy(memo, probe));
         }
-        if let Some(object) = PyListObject::cast_exact(object, cls) {
-            return protect_stack!(object.deepcopy(memo, probe));
+        if let Some(list_object) = PyListObject::cast_exact(object_pointer, object_class) {
+            return protect_stack!(list_object.deepcopy(memo, probe));
         }
-        if let Some(object) = PySetObject::cast_exact(object, cls) {
-            return protect_stack!(object.deepcopy(memo, probe));
+        if let Some(set_object) = PySetObject::cast_exact(object_pointer, object_class) {
+            return protect_stack!(set_object.deepcopy(memo, probe));
         }
 
-        if unlikely(is_postmemo_atomic::<M>(cls)) {
-            return Some(object.newref());
+        if unlikely(is_postmemo_atomic::<M>(object_class)) {
+            return Some(object_pointer.newref());
         }
 
-        if let Some(object) = PyFrozensetObject::cast_exact(object, cls) {
-            return protect_stack!(object.deepcopy(memo, probe));
+        if let Some(frozenset_object) = PyFrozensetObject::cast_exact(object_pointer, object_class)
+        {
+            return protect_stack!(frozenset_object.deepcopy(memo, probe));
         }
-        if let Some(object) = PyByteArrayObject::cast_exact(object, cls) {
-            return object.deepcopy(memo, probe);
+        if let Some(byte_array_object) = PyByteArrayObject::cast_exact(object_pointer, object_class)
+        {
+            return byte_array_object.deepcopy(memo, probe);
         }
-        if let Some(object) = PyMethodObject::cast_exact(object, cls) {
-            return object.deepcopy(memo, probe);
+        if let Some(method_object) = PyMethodObject::cast_exact(object_pointer, object_class) {
+            return method_object.deepcopy(memo, probe);
         }
 
-        object.deepcopy(memo, probe)
+        object_pointer.deepcopy(memo, probe)
     }
 }
 
@@ -141,8 +193,7 @@ impl PyDeepCopy for *mut PyListObject {
                     return None;
                 }
 
-                let item_copy = deepcopy(item, memo);
-                item.decref();
+                let item_copy = deepcopy(Donated(item), memo);
 
                 let Some(item_copy) = item_copy else {
                     memo.forget(self, &probe);
@@ -189,7 +240,7 @@ impl PyDeepCopy for *mut PyTupleObject {
             let mut all_same = true;
             for i in 0..sz {
                 let item = self.get_borrowed_unchecked(i);
-                let item_copy = deepcopy(item, memo);
+                let item_copy = deepcopy(Borrowed(item), memo);
                 let Some(item_copy) = item_copy else {
                     copied.decref();
                     return None;
@@ -247,18 +298,14 @@ impl PyDeepCopy for *mut PyDictObject {
                     break;
                 }
 
-                let key_copy = deepcopy(key, memo);
-                key.decref();
-                let Some(key_copy) = key_copy else {
+                let Some(key_copy) = deepcopy(Donated(key), memo) else {
                     value.decref();
                     memo.forget(self, &probe);
                     copied.decref();
                     return None;
                 };
 
-                let val_copy = deepcopy(value, memo);
-                value.decref();
-                let Some(val_copy) = val_copy else {
+                let Some(val_copy) = deepcopy(Donated(value), memo) else {
                     key_copy.decref();
                     memo.forget(self, &probe);
                     copied.decref();
@@ -313,7 +360,7 @@ impl PyDeepCopy for *mut PySetObject {
 
             for j in 0..i {
                 let item = snapshot.get_borrowed_unchecked(j);
-                let item_copy = deepcopy(item, memo);
+                let item_copy = deepcopy(Borrowed(item), memo);
                 let Some(item_copy) = item_copy else {
                     snapshot.decref();
                     memo.forget(self, &probe);
@@ -371,7 +418,7 @@ impl PyDeepCopy for *mut PyFrozensetObject {
 
             for j in 0..i {
                 let orig = snapshot.get_borrowed_unchecked(j);
-                let item_copy = deepcopy(orig, memo);
+                let item_copy = deepcopy(Borrowed(orig), memo);
                 let Some(item_copy) = item_copy else {
                     snapshot.decref();
                     items.decref();
@@ -423,7 +470,7 @@ impl PyDeepCopy for *mut PyMethodObject {
             let func = self.function();
             let instance = self.self_obj();
 
-            let copied_self = deepcopy(instance, memo);
+            let copied_self = deepcopy(Borrowed(instance), memo);
 
             let Some(copied_self) = copied_self else {
                 return None;

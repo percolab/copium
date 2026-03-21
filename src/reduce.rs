@@ -1,7 +1,7 @@
 use std::os::raw::c_int;
 use std::ptr;
 
-use crate::deepcopy;
+use crate::deepcopy::{self, Borrowed, Donated};
 use crate::memo::Memo;
 use crate::py::{self, *};
 use crate::py_obj;
@@ -279,7 +279,7 @@ unsafe fn reconstruct_newobj<M: Memo>(
 
         for argument_index in 1..argument_count {
             let argument = tuple.get_borrowed_unchecked(argument_index);
-            let copied = deepcopy::deepcopy(argument, memo);
+            let copied = deepcopy::deepcopy(Borrowed(argument), memo);
             let Some(copied) = copied else {
                 arguments.decref();
                 return ptr::null_mut();
@@ -367,15 +367,21 @@ unsafe fn reconstruct_newobj_ex<M: Memo>(
             keyword_arguments_object = coerced_kwargs.cast();
         }
 
-        let copied_args = deepcopy::deepcopy(arguments_object, memo);
-        coerced_arguments.decref_nullable();
+        let copied_args = if coerced_arguments.is_null() {
+            deepcopy::deepcopy(Borrowed(arguments_object), memo)
+        } else {
+            deepcopy::deepcopy(Donated(arguments_object), memo)
+        };
         let Some(copied_args) = copied_args else {
             coerced_kwargs.decref_nullable();
             return ptr::null_mut();
         };
 
-        let copied_kwargs = deepcopy::deepcopy(keyword_arguments_object, memo);
-        coerced_kwargs.decref_nullable();
+        let copied_kwargs = if coerced_kwargs.is_null() {
+            deepcopy::deepcopy(Borrowed(keyword_arguments_object), memo)
+        } else {
+            deepcopy::deepcopy(Donated(keyword_arguments_object), memo)
+        };
         let Some(copied_kwargs) = copied_kwargs else {
             copied_args.decref();
             return ptr::null_mut();
@@ -406,7 +412,7 @@ unsafe fn reconstruct_callable<M: Memo>(
 
         for argument_index in 0..argument_count {
             let argument = argument_tuple.get_borrowed_unchecked(argument_index);
-            let copied = deepcopy::deepcopy(argument, memo);
+            let copied = deepcopy::deepcopy(Borrowed(argument), memo);
             let Some(copied) = copied else {
                 copied_args.decref();
                 return ptr::null_mut();
@@ -438,7 +444,7 @@ unsafe fn apply_setstate<M: Memo>(
             return 0;
         }
 
-        let copied = deepcopy::deepcopy(state, memo);
+        let copied = deepcopy::deepcopy(Borrowed(state), memo);
         let Some(copied) = copied else {
             setstate.decref();
             return -1;
@@ -466,7 +472,7 @@ unsafe fn apply_dict_state<M: Memo>(
             return 0;
         }
 
-        let copied = deepcopy::deepcopy(dict_state, memo);
+        let copied = deepcopy::deepcopy(Borrowed(dict_state), memo);
         let Some(copied) = copied else {
             return -1;
         };
@@ -533,7 +539,7 @@ unsafe fn apply_slot_state<M: Memo>(
             return 0;
         }
 
-        let copied = deepcopy::deepcopy(slotstate, memo);
+        let copied = deepcopy::deepcopy(Borrowed(slotstate), memo);
         let Some(copied) = copied else {
             return -1;
         };
@@ -679,8 +685,7 @@ unsafe fn apply_listitems<M: Memo>(
             if item.is_null() {
                 break;
             }
-            let copied = deepcopy::deepcopy(item, memo);
-            item.decref();
+            let copied = deepcopy::deepcopy(Donated(item), memo);
             let Some(copied) = copied else {
                 ret = -1;
                 break;
@@ -795,18 +800,14 @@ unsafe fn apply_dictitems<M: Memo>(
             }
             pair.decref();
 
-            let key_copy = deepcopy::deepcopy(key, memo);
-            key.decref();
-            let Some(key_copy) = key_copy else {
+            let Some(key_copy) = deepcopy::deepcopy(Donated(key), memo) else {
                 value.decref();
                 ret = -1;
                 break;
             };
             key = key_copy.into_ptr();
 
-            let val_copy = deepcopy::deepcopy(value, memo);
-            value.decref();
-            let Some(val_copy) = val_copy else {
+            let Some(val_copy) = deepcopy::deepcopy(Donated(value), memo) else {
                 key.decref();
                 ret = -1;
                 break;
