@@ -2,7 +2,7 @@ use pyo3_ffi::*;
 use std::ffi::CStr;
 use std::os::raw::c_int;
 
-use super::PyTypeInfo;
+use super::{PyTypeInfo, Status};
 
 #[inline(always)]
 pub unsafe fn set<E: PyTypeInfo, T: PyTypeInfo>(exception: *mut E, value: *mut T) {
@@ -82,20 +82,23 @@ pub unsafe fn matches_current<A: PyTypeInfo>(against: *mut A) -> bool {
 }
 
 #[inline(always)]
-pub unsafe fn warn<C: PyTypeInfo>(category: *mut C, message: &CStr, stack_level: i32) -> c_int {
-    pyo3_ffi::PyErr_WarnEx(
+pub unsafe fn warn<C: PyTypeInfo>(category: *mut C, message: &CStr, stack_level: i32) -> Status {
+    Status(pyo3_ffi::PyErr_WarnEx(
         category as *mut PyObject,
         message.as_ptr(),
         stack_level as Py_ssize_t,
-    )
+    ))
 }
 
 #[inline(always)]
 pub unsafe fn set_traceback<E: PyTypeInfo, T: PyTypeInfo>(
     exception: *mut E,
     traceback: *mut T,
-) -> c_int {
-    pyo3_ffi::PyException_SetTraceback(exception as *mut PyObject, traceback as *mut PyObject)
+) -> Status {
+    Status(pyo3_ffi::PyException_SetTraceback(
+        exception as *mut PyObject,
+        traceback as *mut PyObject,
+    ))
 }
 
 #[inline(always)]

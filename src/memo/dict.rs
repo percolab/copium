@@ -54,7 +54,7 @@ impl DictMemo {
                 return -1;
             };
 
-            if self.dict.set_item(pykey, list) < 0 {
+            if self.dict.set_item(pykey, list).failed() {
                 list.decref();
                 pykey.decref();
                 return -1;
@@ -94,21 +94,21 @@ impl Memo for DictMemo {
         original: *mut T,
         copy: C,
         _probe: &(),
-    ) -> i32 {
+    ) -> Status {
         unsafe {
             let pykey = original.id();
             if pykey.is_null() {
-                return -1;
+                return Status(-1);
             }
 
             let rc = self.dict.set_item(pykey, copy);
             pykey.decref();
-            if rc < 0 {
-                return -1;
+            if rc.failed() {
+                return Status(-1);
             }
 
             if self.ensure_keepalive() < 0 {
-                return -1;
+                return Status(-1);
             }
 
             self.keepalive.append(original)

@@ -7,7 +7,7 @@ mod tss;
 
 use std::ptr;
 
-use crate::py::{IntoPyPtr, PyObject, PyTypeInfo};
+use crate::py::{IntoPyPtr, PyObject, PyTypeInfo, Status};
 pub use any::AnyMemo;
 pub use dict::DictMemo;
 pub use native::PyMemoObject;
@@ -38,7 +38,7 @@ pub trait Memo: Sized {
         original: *mut T,
         copy: C,
         probe: &Self::Probe,
-    ) -> i32;
+    ) -> Status;
 
     unsafe fn forget<T: PyTypeInfo>(&mut self, original: *mut T, probe: &Self::Probe);
 

@@ -77,8 +77,12 @@ pub(crate) unsafe fn try_reduce_via_registry(
 pub(crate) unsafe fn call_reduce_method_preferring_ex(obj: *mut PyObject) -> *mut PyObject {
     unsafe {
         let mut reduce_ex: *mut PyObject = ptr::null_mut();
-        let has = obj.get_optional_attr(py_str!("__reduce_ex__"), &mut reduce_ex);
-        if has > 0 {
+        let Some(has_reduce_ex) =
+            obj.get_optional_attr(py_str!("__reduce_ex__"), &mut reduce_ex).found()
+        else {
+            return ptr::null_mut();
+        };
+        if has_reduce_ex {
             let Some(four) = py::long::from_i64(4) else {
                 reduce_ex.decref();
                 return ptr::null_mut();
@@ -88,18 +92,15 @@ pub(crate) unsafe fn call_reduce_method_preferring_ex(obj: *mut PyObject) -> *mu
             reduce_ex.decref();
             return res;
         }
-        if has < 0 {
-            return ptr::null_mut();
-        }
         let mut reduce: *mut PyObject = ptr::null_mut();
-        let has = obj.get_optional_attr(py_str!("__reduce__"), &mut reduce);
-        if has > 0 {
+        let Some(has_reduce) = obj.get_optional_attr(py_str!("__reduce__"), &mut reduce).found()
+        else {
+            return ptr::null_mut();
+        };
+        if has_reduce {
             let res = reduce.call();
             reduce.decref();
             return res;
-        }
-        if has < 0 {
-            return ptr::null_mut();
         }
         py::err::set_string(
             py_obj!("copy.Error"),
@@ -348,7 +349,7 @@ unsafe fn reconstruct_newobj_ex<M: Memo>(
                 return ptr::null_mut();
             };
             coerced_kwargs = new_dictionary.into_ptr().cast();
-            if coerced_kwargs.merge(keyword_arguments_object, true) < 0 {
+            if coerced_kwargs.merge(keyword_arguments_object, true).failed() {
                 let msg = py::unicode::from_format!(
                     crate::cstr!(
                         "__newobj_ex__ kwargs in %s.__reduce__ result must be a dict, not %.200s"
@@ -428,10 +429,12 @@ unsafe fn apply_setstate<M: Memo>(
 ) -> c_int {
     unsafe {
         let mut setstate: *mut PyObject = ptr::null_mut();
-        if instance.get_optional_attr(py_str!("__setstate__"), &mut setstate) < 0 {
+        let Some(has_setstate) =
+            instance.get_optional_attr(py_str!("__setstate__"), &mut setstate).found()
+        else {
             return -1;
-        }
-        if setstate.is_null() {
+        };
+        if !has_setstate {
             return 0;
         }
 
@@ -477,7 +480,7 @@ unsafe fn apply_dict_state<M: Memo>(
             let instance_dictionary = PyDictObject::cast_unchecked(instance_dict);
             let ret = instance_dictionary.merge(copied, true);
             instance_dict.decref();
-            if ret < 0 {
+            if ret.failed() {
                 let msg = py::unicode::from_format!(
                     crate::cstr!(
                         "dict state from %s.__reduce__ must be a dict or mapping, got %.200s"
@@ -488,9 +491,11 @@ unsafe fn apply_dict_state<M: Memo>(
                 if !msg.is_null() {
                     chain_typed_type_error(msg);
                 }
+                copied.decref();
+                return -1;
             }
             copied.decref();
-            return ret;
+            return 0;
         }
 
         let copied_dictionary = PyDictObject::cast_unchecked(copied.into_ptr());
@@ -506,7 +511,7 @@ unsafe fn apply_dict_state<M: Memo>(
         let mut ret: c_int = 0;
 
         while copied_dictionary.dict_next(&mut pos, &mut key, &mut value) {
-            if instance_dict.setitem(key, value) < 0 {
+            if instance_dict.setitem(key, value).failed() {
                 ret = -1;
                 break;
             }
@@ -589,7 +594,7 @@ unsafe fn apply_slot_state<M: Memo>(
                 let v = seq.fast_sequence_item_unchecked(1);
                 let rc = instance.set_attr(k, v);
                 seq.decref();
-                if rc < 0 {
+                if rc.failed() {
                     ret = -1;
                     break;
                 }
@@ -609,7 +614,7 @@ unsafe fn apply_slot_state<M: Memo>(
         let copied_dictionary = PyDictObject::cast_unchecked(copied.into_ptr());
 
         while copied_dictionary.dict_next(&mut pos, &mut key, &mut value) {
-            if instance.set_attr(key, value) < 0 {
+            if instance.set_attr(key, value).failed() {
                 ret = -1;
                 break;
             }
@@ -811,7 +816,7 @@ unsafe fn apply_dictitems<M: Memo>(
             let status = instance.setitem(key, value);
             key.decref();
             value.decref();
-            if status < 0 {
+            if status.failed() {
                 ret = -1;
                 break;
             }
@@ -872,7 +877,7 @@ pub unsafe fn reconstruct<M: Memo>(
             return ptr::null_mut();
         }
 
-        if memo.memoize(original, instance, &probe) < 0 {
+        if memo.memoize(original, instance, &probe).failed() {
             instance.decref();
             reduce_result.decref();
             return ptr::null_mut();

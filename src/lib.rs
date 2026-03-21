@@ -444,11 +444,19 @@ pub unsafe fn add_submodule(parent: *mut PyObject, name: &CStr, submodule: *mut 
             return -1;
         }
 
-        submodule.set_attr_cstr(cstr!("__name__"), canonical);
+        if submodule.set_attr_cstr(cstr!("__name__"), canonical).failed() {
+            canonical.decref();
+            submodule.decref();
+            return -1;
+        }
 
         let sys_modules = py::module::get_module_dict();
         if !sys_modules.is_null() {
-            sys_modules.set_item(canonical, submodule);
+            if sys_modules.set_item(canonical, submodule).failed() {
+                canonical.decref();
+                submodule.decref();
+                return -1;
+            }
         }
 
         let parent_name = parent.module_name();
@@ -456,7 +464,13 @@ pub unsafe fn add_submodule(parent: *mut PyObject, name: &CStr, submodule: *mut 
             let full_name = py::unicode::from_format!(cstr!("%U.%s"), parent_name, name.as_ptr());
             if !full_name.is_null() {
                 if !sys_modules.is_null() {
-                    sys_modules.set_item(full_name, submodule);
+                    if sys_modules.set_item(full_name, submodule).failed() {
+                        full_name.decref();
+                        parent_name.decref();
+                        canonical.decref();
+                        submodule.decref();
+                        return -1;
+                    }
                 }
                 full_name.decref();
             }

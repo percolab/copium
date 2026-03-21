@@ -1,4 +1,4 @@
-use super::{ffi, PyTypeInfo};
+use super::{ffi, Presence, PyTypeInfo, Status};
 use crate::py;
 use libc::c_ulong;
 use pyo3_ffi::*;
@@ -35,17 +35,21 @@ pub unsafe trait PyObjectPtr: Sized {
 
     unsafe fn getattr<N: IntoPyPtr>(self, name: N) -> *mut PyObject;
     unsafe fn getattr_cstr(self, name: &CStr) -> *mut PyObject;
-    unsafe fn getattr_opt<N: PyTypeInfo>(self, name: *mut N, result: &mut *mut PyObject) -> c_int;
+    unsafe fn getattr_opt<N: PyTypeInfo>(
+        self,
+        name: *mut N,
+        result: &mut *mut PyObject,
+    ) -> Presence;
     #[inline(always)]
     unsafe fn get_optional_attr<N: PyTypeInfo>(
         self,
         name: *mut N,
         result: &mut *mut PyObject,
-    ) -> c_int {
+    ) -> Presence {
         self.getattr_opt(name, result)
     }
-    unsafe fn set_attr<N: IntoPyPtr, V: IntoPyPtr>(self, name: N, value: V) -> c_int;
-    unsafe fn set_attr_cstr<V: PyTypeInfo>(self, name: &CStr, value: *mut V) -> c_int;
+    unsafe fn set_attr<N: IntoPyPtr, V: IntoPyPtr>(self, name: N, value: V) -> Status;
+    unsafe fn set_attr_cstr<V: PyTypeInfo>(self, name: &CStr, value: *mut V) -> Status;
     unsafe fn del_attr<N: PyTypeInfo>(self, name: *mut N) -> c_int;
     unsafe fn del_attr_cstr(self, name: &CStr) -> c_int;
     unsafe fn has_attr_cstr(self, name: &CStr) -> bool;
@@ -59,7 +63,7 @@ pub unsafe trait PyObjectPtr: Sized {
         kwargs: K,
     ) -> *mut PyObject;
 
-    unsafe fn setitem<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> c_int;
+    unsafe fn setitem<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> Status;
     unsafe fn getitem<K: IntoPyPtr>(self, key: K) -> *mut PyObject;
     unsafe fn get_iter(self) -> *mut PyObject;
     unsafe fn iter_next(self) -> *mut PyObject;
@@ -134,18 +138,34 @@ unsafe impl<T: PyTypeInfo> PyObjectPtr for *mut T {
     }
 
     #[inline(always)]
-    unsafe fn getattr_opt<N: PyTypeInfo>(self, name: *mut N, result: &mut *mut PyObject) -> c_int {
-        ffi::PyObject_GetOptionalAttr(self.into_ptr(), name as *mut PyObject, result)
+    unsafe fn getattr_opt<N: PyTypeInfo>(
+        self,
+        name: *mut N,
+        result: &mut *mut PyObject,
+    ) -> Presence {
+        Presence(ffi::PyObject_GetOptionalAttr(
+            self.into_ptr(),
+            name as *mut PyObject,
+            result,
+        ))
     }
 
     #[inline(always)]
-    unsafe fn set_attr<N: IntoPyPtr, V: IntoPyPtr>(self, name: N, value: V) -> c_int {
-        pyo3_ffi::PyObject_SetAttr(self.into_ptr(), name.into_ptr(), value.into_ptr())
+    unsafe fn set_attr<N: IntoPyPtr, V: IntoPyPtr>(self, name: N, value: V) -> Status {
+        Status(pyo3_ffi::PyObject_SetAttr(
+            self.into_ptr(),
+            name.into_ptr(),
+            value.into_ptr(),
+        ))
     }
 
     #[inline(always)]
-    unsafe fn set_attr_cstr<V: PyTypeInfo>(self, name: &CStr, value: *mut V) -> c_int {
-        pyo3_ffi::PyObject_SetAttrString(self.into_ptr(), name.as_ptr(), value as *mut PyObject)
+    unsafe fn set_attr_cstr<V: PyTypeInfo>(self, name: &CStr, value: *mut V) -> Status {
+        Status(pyo3_ffi::PyObject_SetAttrString(
+            self.into_ptr(),
+            name.as_ptr(),
+            value as *mut PyObject,
+        ))
     }
 
     #[inline(always)]
@@ -188,8 +208,12 @@ unsafe impl<T: PyTypeInfo> PyObjectPtr for *mut T {
     }
 
     #[inline(always)]
-    unsafe fn setitem<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> c_int {
-        pyo3_ffi::PyObject_SetItem(self.into_ptr(), key.into_ptr(), value.into_ptr())
+    unsafe fn setitem<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> Status {
+        Status(pyo3_ffi::PyObject_SetItem(
+            self.into_ptr(),
+            key.into_ptr(),
+            value.into_ptr(),
+        ))
     }
 
     #[inline(always)]
@@ -341,18 +365,34 @@ unsafe impl<T: PyTypeInfo> PyObjectPtr for NonNull<T> {
     }
 
     #[inline(always)]
-    unsafe fn getattr_opt<N: PyTypeInfo>(self, name: *mut N, result: &mut *mut PyObject) -> c_int {
-        ffi::PyObject_GetOptionalAttr(self.into_ptr(), name as *mut PyObject, result)
+    unsafe fn getattr_opt<N: PyTypeInfo>(
+        self,
+        name: *mut N,
+        result: &mut *mut PyObject,
+    ) -> Presence {
+        Presence(ffi::PyObject_GetOptionalAttr(
+            self.into_ptr(),
+            name as *mut PyObject,
+            result,
+        ))
     }
 
     #[inline(always)]
-    unsafe fn set_attr<N: IntoPyPtr, V: IntoPyPtr>(self, name: N, value: V) -> c_int {
-        pyo3_ffi::PyObject_SetAttr(self.into_ptr(), name.into_ptr(), value.into_ptr())
+    unsafe fn set_attr<N: IntoPyPtr, V: IntoPyPtr>(self, name: N, value: V) -> Status {
+        Status(pyo3_ffi::PyObject_SetAttr(
+            self.into_ptr(),
+            name.into_ptr(),
+            value.into_ptr(),
+        ))
     }
 
     #[inline(always)]
-    unsafe fn set_attr_cstr<V: PyTypeInfo>(self, name: &CStr, value: *mut V) -> c_int {
-        pyo3_ffi::PyObject_SetAttrString(self.into_ptr(), name.as_ptr(), value as *mut PyObject)
+    unsafe fn set_attr_cstr<V: PyTypeInfo>(self, name: &CStr, value: *mut V) -> Status {
+        Status(pyo3_ffi::PyObject_SetAttrString(
+            self.into_ptr(),
+            name.as_ptr(),
+            value as *mut PyObject,
+        ))
     }
 
     #[inline(always)]
@@ -395,8 +435,12 @@ unsafe impl<T: PyTypeInfo> PyObjectPtr for NonNull<T> {
     }
 
     #[inline(always)]
-    unsafe fn setitem<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> c_int {
-        pyo3_ffi::PyObject_SetItem(self.into_ptr(), key.into_ptr(), value.into_ptr())
+    unsafe fn setitem<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> Status {
+        Status(pyo3_ffi::PyObject_SetItem(
+            self.into_ptr(),
+            key.into_ptr(),
+            value.into_ptr(),
+        ))
     }
 
     #[inline(always)]

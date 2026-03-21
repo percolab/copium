@@ -78,7 +78,7 @@ impl PyMemoObject {
                         dict.decref();
                         return ptr::null_mut();
                     }
-                    if dict.set_item(pykey, entry.value) < 0 {
+                    if dict.set_item(pykey, entry.value).failed() {
                         pykey.decref();
                         dict.decref();
                         return ptr::null_mut();
@@ -159,13 +159,13 @@ impl Memo for PyMemoObject {
         original: *mut T,
         copy: C,
         probe: &Self::Probe,
-    ) -> i32 {
+    ) -> Status {
         let key = original as usize;
         if unlikely(self.table.insert_h(key, copy.into_ptr().cast(), *probe) < 0) {
-            return -1;
+            return Status(-1);
         }
         self.keepalive.append(original);
-        0
+        Status(0)
     }
 
     #[cold]

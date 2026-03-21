@@ -135,11 +135,10 @@ unsafe fn error_is_ignored(error_identifier: *mut PyUnicodeObject) -> bool {
         let ignored_error_count = ignored_errors.length();
         for index in 0..ignored_error_count {
             let suffix = ignored_errors.get_borrowed_unchecked(index);
-            if error_identifier.tailmatch(suffix, 0, PY_SSIZE_T_MAX, 1) {
-                return true;
-            }
-            if !py::err::occurred().is_null() {
-                py::err::clear();
+            match error_identifier.tailmatch(suffix, 0, PY_SSIZE_T_MAX, 1).yes() {
+                Some(true) => return true,
+                Some(false) => {}
+                None => py::err::clear(),
             }
         }
 
@@ -516,7 +515,7 @@ unsafe fn format_combined_traceback(
                 if let Some(line_text) = unicode_to_string(line) {
                     if line_text.starts_with("Traceback") {
                         found_traceback_header = true;
-                        if parts.append(line) < 0 {
+                        if parts.append(line).failed() {
                             cleanup_traceback_build!(
                                 parts,
                                 traceback_module,
@@ -527,7 +526,7 @@ unsafe fn format_combined_traceback(
                             );
                         }
                         if !caller_string.is_null() {
-                            if parts.append(caller_string) < 0 {
+                            if parts.append(caller_string).failed() {
                                 cleanup_traceback_build!(
                                     parts,
                                     traceback_module,
@@ -544,7 +543,7 @@ unsafe fn format_combined_traceback(
                 }
             }
 
-            if parts.append(line) < 0 {
+            if parts.append(line).failed() {
                 cleanup_traceback_build!(
                     parts,
                     traceback_module,
@@ -560,7 +559,7 @@ unsafe fn format_combined_traceback(
             if let Some(header) =
                 py::unicode::from_cstr(crate::cstr!("Traceback (most recent call last):\n"))
             {
-                if parts.insert(0, header) == 0 {
+                if !parts.insert(0, header).failed() {
                     let _ = parts.insert(1, caller_string);
                 }
                 header.decref();
@@ -763,7 +762,7 @@ unsafe fn emit_fallback_warning(
             );
         }
 
-        if py::err::warn(PyExc_UserWarning, full_message.as_utf8(), 1) < 0 {
+        if py::err::warn(PyExc_UserWarning, full_message.as_utf8(), 1).failed() {
             status = -1;
         } else {
             py::err::clear();

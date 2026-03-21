@@ -3,7 +3,7 @@ use pyo3_ffi::*;
 use std::os::raw::c_int;
 use std::ptr::NonNull;
 
-use super::ffi;
+use super::{ffi, Status};
 
 pub unsafe trait PyTypeObjectPtr {
     unsafe fn is_literal_immutable(self) -> bool;
@@ -12,7 +12,7 @@ pub unsafe trait PyTypeObjectPtr {
     unsafe fn is_type_subclass(self) -> bool;
     unsafe fn is_atomic_immutable(self) -> bool;
     unsafe fn is_immutable_collection(self) -> bool;
-    unsafe fn ready(self) -> c_int;
+    unsafe fn ready(self) -> Status;
 }
 
 unsafe impl PyTypeObjectPtr for *mut PyTypeObject {
@@ -67,8 +67,8 @@ unsafe impl PyTypeObjectPtr for *mut PyTypeObject {
     }
 
     #[inline(always)]
-    unsafe fn ready(self) -> c_int {
-        pyo3_ffi::PyType_Ready(self)
+    unsafe fn ready(self) -> Status {
+        Status(pyo3_ffi::PyType_Ready(self))
     }
 }
 
@@ -128,7 +128,7 @@ unsafe impl PyTypeObjectPtr for NonNull<PyTypeObject> {
     }
 
     #[inline(always)]
-    unsafe fn ready(self) -> c_int {
-        pyo3_ffi::PyType_Ready(self.as_ptr())
+    unsafe fn ready(self) -> Status {
+        Status(pyo3_ffi::PyType_Ready(self.as_ptr()))
     }
 }

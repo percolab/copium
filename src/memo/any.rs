@@ -59,7 +59,7 @@ impl AnyMemo {
                 return -1;
             };
 
-            if self.object.setitem(pykey, list) < 0 {
+            if self.object.setitem(pykey, list).failed() {
                 list.decref();
                 pykey.decref();
                 return -1;
@@ -104,21 +104,21 @@ impl Memo for AnyMemo {
         original: *mut T,
         copy: C,
         _probe: &Self::Probe,
-    ) -> i32 {
+    ) -> Status {
         unsafe {
             let pykey = original.id();
             if pykey.is_null() {
-                return -1;
+                return Status(-1);
             }
 
             let rc = self.object.setitem(pykey, copy);
             pykey.decref();
-            if rc < 0 {
-                return -1;
+            if rc.failed() {
+                return Status(-1);
             }
 
             if self.ensure_keepalive() < 0 {
-                return -1;
+                return Status(-1);
             }
 
             self.keepalive.append(original)

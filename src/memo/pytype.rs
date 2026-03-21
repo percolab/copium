@@ -359,7 +359,7 @@ unsafe extern "C" fn memo_repr(obj: *mut PyObject) -> *mut PyObject {
                 return ptr::null_mut();
             }
 
-            if dict.set_item(py_key, proxy) < 0 {
+            if dict.set_item(py_key, proxy).failed() {
                 proxy.decref();
                 py_key.decref();
                 dict.decref();
@@ -396,7 +396,7 @@ unsafe extern "C" fn memo_iter(obj: *mut PyObject) -> *mut PyObject {
                 let entry = &*table.slots.add(i);
                 if entry.key != 0 && entry.key != TOMBSTONE {
                     let py_key = py::long::from_ptr(entry.key as *mut c_void);
-                    if py_key.is_null() || list.append(py_key) < 0 {
+                    if py_key.is_null() || list.append(py_key).failed() {
                         py_key.decref_nullable();
                         list.decref();
                         return ptr::null_mut();
@@ -408,7 +408,7 @@ unsafe extern "C" fn memo_iter(obj: *mut PyObject) -> *mut PyObject {
 
         if !(*self_).keepalive.items.is_empty() {
             let py_key = py::long::from_ptr(self_ as *mut c_void);
-            if py_key.is_null() || list.append(py_key) < 0 {
+            if py_key.is_null() || list.append(py_key).failed() {
                 py_key.decref_nullable();
                 list.decref();
                 return ptr::null_mut();
@@ -897,7 +897,7 @@ unsafe fn init_memo_methods() {
 pub unsafe fn memo_ready_type() -> i32 {
     unsafe {
         init_keepalive_methods();
-        if ptr::addr_of_mut!(KEEPALIVE_LIST_TYPE).ready() < 0 {
+        if ptr::addr_of_mut!(KEEPALIVE_LIST_TYPE).ready().failed() {
             return -1;
         }
 
@@ -935,6 +935,10 @@ pub unsafe fn memo_ready_type() -> i32 {
         (*tp).tp_methods = ptr::addr_of_mut!(MEMO_METHODS_TABLE).cast::<PyMethodDef>();
         (*tp).tp_finalize = Some(memo_finalize);
 
-        tp.ready()
+        if tp.ready().failed() {
+            -1
+        } else {
+            0
+        }
     }
 }

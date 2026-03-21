@@ -265,9 +265,13 @@ impl DictIterGuard {
         }
     }
 
-    /// Returns 1 if yielded (key/value are new refs), 0 if exhausted, -1 on error.
+    /// Returns `Some(true)` if yielded, `Some(false)` if exhausted, and `None` on error.
     #[inline(always)]
-    pub unsafe fn next(&mut self, key: &mut *mut PyObject, value: &mut *mut PyObject) -> i32 {
+    pub unsafe fn next(
+        &mut self,
+        key: &mut *mut PyObject,
+        value: &mut *mut PyObject,
+    ) -> Option<bool> {
         *key = ptr::null_mut();
         *value = ptr::null_mut();
 
@@ -291,17 +295,17 @@ impl DictIterGuard {
                             crate::cstr!("dictionary keys changed during iteration"),
                         );
                     }
-                    return -1;
+                    return None;
                 }
 
                 k.incref();
                 v.incref();
                 *key = k;
                 *value = v;
-                return 1;
+                return Some(true);
             }
 
-            0
+            Some(false)
         }
 
         #[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
@@ -327,14 +331,14 @@ impl DictIterGuard {
                         },
                     );
                     self.cleanup();
-                    return -1;
+                    return None;
                 }
 
                 k.incref();
                 v.incref();
                 *key = k;
                 *value = v;
-                return 1;
+                return Some(true);
             }
 
             if unlikely(self.mutated) {
@@ -354,17 +358,17 @@ impl DictIterGuard {
                     },
                 );
                 self.cleanup();
-                return -1;
+                return None;
             }
 
             self.cleanup();
-            0
+            Some(false)
         }
 
         #[cfg(all(Py_3_14, Py_GIL_DISABLED))]
         unsafe {
             if unlikely(self.it.is_null()) {
-                return -1;
+                return None;
             }
 
             let mut item: *mut PyObject = ptr::null_mut();
@@ -372,19 +376,17 @@ impl DictIterGuard {
 
             if unlikely(result != 1) {
                 self.cleanup();
-                return result;
+                return if result < 0 { None } else { Some(false) };
             }
 
-            if unlikely(
-                item.is_null() || !item.is_tuple(),
-            ) {
+            if unlikely(item.is_null() || !item.is_tuple()) {
                 item.decref_nullable();
                 py::err::set_string(
                     PyExc_RuntimeError,
                     crate::cstr!("dict.items() iterator returned non-pair item"),
                 );
                 self.cleanup();
-                return -1;
+                return None;
             }
             let item_tuple = PyTupleObject::cast_unchecked(item);
             if unlikely(item_tuple.length() != 2) {
@@ -394,13 +396,13 @@ impl DictIterGuard {
                     crate::cstr!("dict.items() iterator returned non-pair item"),
                 );
                 self.cleanup();
-                return -1;
+                return None;
             }
 
-            *key = item_tuple.get_borrowed_unchecked(0).newref();
-            *value = item_tuple.get_borrowed_unchecked(1).newref();
+            *key = item_tuple.get_borrowed_unchecked(0).newref().into_ptr();
+            *value = item_tuple.get_borrowed_unchecked(1).newref().into_ptr();
             item.decref();
-            1
+            Some(true)
         }
     }
 }

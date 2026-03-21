@@ -3,7 +3,7 @@ use std::ffi::CStr;
 use std::os::raw::c_int;
 use std::ptr::NonNull;
 
-use super::{ffi, IntoPyPtr, PyTypeInfo};
+use super::{ffi, IntoPyPtr, PyTypeInfo, Status};
 
 #[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
 pub type PyDictWatchCallback = Option<
@@ -22,16 +22,16 @@ pub unsafe trait PyMapPtr: Sized {
         self.size()
     }
 
-    unsafe fn set_item<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> c_int;
-    unsafe fn set_item_steal_two<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> c_int;
+    unsafe fn set_item<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> Status;
+    unsafe fn set_item_steal_two<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> Status;
     #[inline(always)]
-    unsafe fn steal_item<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> c_int {
+    unsafe fn steal_item<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> Status {
         self.set_item_steal_two(key, value)
     }
     unsafe fn get_item<K: IntoPyPtr>(self, key: K) -> *mut PyObject;
     unsafe fn borrow_item_cstr(self, key: &CStr) -> *mut PyObject;
     unsafe fn dict_copy(self) -> *mut PyDictObject;
-    unsafe fn merge<T: IntoPyPtr>(self, other: T, override_existing: bool) -> c_int;
+    unsafe fn merge<T: IntoPyPtr>(self, other: T, override_existing: bool) -> Status;
     unsafe fn dict_next(
         self,
         position: &mut Py_ssize_t,
@@ -50,13 +50,21 @@ unsafe impl PyMapPtr for *mut PyDictObject {
     }
 
     #[inline(always)]
-    unsafe fn set_item<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> c_int {
-        pyo3_ffi::PyDict_SetItem(self.into_ptr(), key.into_ptr(), value.into_ptr())
+    unsafe fn set_item<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> Status {
+        Status(pyo3_ffi::PyDict_SetItem(
+            self.into_ptr(),
+            key.into_ptr(),
+            value.into_ptr(),
+        ))
     }
 
     #[inline(always)]
-    unsafe fn set_item_steal_two<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> c_int {
-        ffi::_PyDict_SetItem_Take2(self.into_ptr(), key.into_ptr(), value.into_ptr())
+    unsafe fn set_item_steal_two<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> Status {
+        Status(ffi::_PyDict_SetItem_Take2(
+            self.into_ptr(),
+            key.into_ptr(),
+            value.into_ptr(),
+        ))
     }
 
     #[inline(always)]
@@ -75,12 +83,12 @@ unsafe impl PyMapPtr for *mut PyDictObject {
     }
 
     #[inline(always)]
-    unsafe fn merge<T: IntoPyPtr>(self, other: T, override_existing: bool) -> c_int {
-        pyo3_ffi::PyDict_Merge(
+    unsafe fn merge<T: IntoPyPtr>(self, other: T, override_existing: bool) -> Status {
+        Status(pyo3_ffi::PyDict_Merge(
             self.into_ptr(),
             other.into_ptr(),
             override_existing as c_int,
-        )
+        ))
     }
 
     #[inline(always)]
@@ -134,13 +142,21 @@ unsafe impl PyMapPtr for NonNull<PyDictObject> {
     }
 
     #[inline(always)]
-    unsafe fn set_item<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> c_int {
-        pyo3_ffi::PyDict_SetItem(self.into_ptr(), key.into_ptr(), value.into_ptr())
+    unsafe fn set_item<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> Status {
+        Status(pyo3_ffi::PyDict_SetItem(
+            self.into_ptr(),
+            key.into_ptr(),
+            value.into_ptr(),
+        ))
     }
 
     #[inline(always)]
-    unsafe fn set_item_steal_two<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> c_int {
-        ffi::_PyDict_SetItem_Take2(self.into_ptr(), key.into_ptr(), value.into_ptr())
+    unsafe fn set_item_steal_two<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> Status {
+        Status(ffi::_PyDict_SetItem_Take2(
+            self.into_ptr(),
+            key.into_ptr(),
+            value.into_ptr(),
+        ))
     }
 
     #[inline(always)]
@@ -159,12 +175,12 @@ unsafe impl PyMapPtr for NonNull<PyDictObject> {
     }
 
     #[inline(always)]
-    unsafe fn merge<T: IntoPyPtr>(self, other: T, override_existing: bool) -> c_int {
-        pyo3_ffi::PyDict_Merge(
+    unsafe fn merge<T: IntoPyPtr>(self, other: T, override_existing: bool) -> Status {
+        Status(pyo3_ffi::PyDict_Merge(
             self.into_ptr(),
             other.into_ptr(),
             override_existing as c_int,
-        )
+        ))
     }
 
     #[inline(always)]

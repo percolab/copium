@@ -3,7 +3,7 @@ use std::ffi::CStr;
 use std::os::raw::c_int;
 use std::ptr::NonNull;
 
-use super::{IntoPyPtr, PyTypeInfo};
+use super::{IntoPyPtr, Predicate, PyTypeInfo};
 
 pub unsafe trait PyUnicodePtr {
     unsafe fn as_utf8<'a>(self) -> &'a CStr;
@@ -16,7 +16,7 @@ pub unsafe trait PyUnicodePtr {
         start: Py_ssize_t,
         end: Py_ssize_t,
         direction: i32,
-    ) -> bool;
+    ) -> Predicate;
 }
 
 unsafe impl<T: PyTypeInfo> PyUnicodePtr for *mut T {
@@ -47,14 +47,16 @@ unsafe impl<T: PyTypeInfo> PyUnicodePtr for *mut T {
         start: Py_ssize_t,
         end: Py_ssize_t,
         direction: i32,
-    ) -> bool {
-        pyo3_ffi::PyUnicode_Tailmatch(
+    ) -> Predicate {
+        Predicate(
+            pyo3_ffi::PyUnicode_Tailmatch(
             self.into_ptr(),
             substring as *mut PyObject,
             start,
             end,
             direction as c_int,
-        ) != 0
+            ) as c_int,
+        )
     }
 }
 
@@ -86,14 +88,16 @@ unsafe impl PyUnicodePtr for NonNull<PyUnicodeObject> {
         start: Py_ssize_t,
         end: Py_ssize_t,
         direction: i32,
-    ) -> bool {
-        pyo3_ffi::PyUnicode_Tailmatch(
+    ) -> Predicate {
+        Predicate(
+            pyo3_ffi::PyUnicode_Tailmatch(
             self.into_ptr(),
             substring as *mut PyObject,
             start,
             end,
             direction as c_int,
-        ) != 0
+            ) as c_int,
+        )
     }
 }
 

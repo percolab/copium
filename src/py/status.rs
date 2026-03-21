@@ -1,4 +1,4 @@
-use std::hint::likely;
+use std::hint::{likely, unlikely};
 use std::os::raw::c_int;
 
 #[repr(transparent)]
@@ -25,7 +25,7 @@ impl Status {
 
     #[inline(always)]
     pub fn failed(self) -> bool {
-        self.0 < 0
+        unlikely(self.0 < 0)
     }
 }
 

@@ -65,13 +65,19 @@ unsafe fn apply_patch(_py: Python<'_>, fn_ptr: *mut PyObject, target: *mut PyObj
             return -1;
         }
 
-        if fn_ptr.set_attr_cstr(crate::cstr!("__copium_original__"), capsule) < 0 {
+        if fn_ptr
+            .set_attr_cstr(crate::cstr!("__copium_original__"), capsule)
+            .failed()
+        {
             capsule.decref();
             return -1;
         }
         capsule.decref();
 
-        if fn_ptr.set_attr_cstr(crate::cstr!("__wrapped__"), target) < 0 {
+        if fn_ptr
+            .set_attr_cstr(crate::cstr!("__wrapped__"), target)
+            .failed()
+        {
             fn_ptr.del_attr_cstr(crate::cstr!("__copium_original__"));
             py::err::clear();
             return -1;
@@ -145,7 +151,7 @@ unsafe fn template_code() -> *mut PyObject {
         );
 
         if !saved_warnings.is_null() {
-            py_obj!("warnings").set_attr(py_str!("filters"), saved_warnings);
+            let _ = py_obj!("warnings").set_attr(py_str!("filters"), saved_warnings);
             saved_warnings.decref();
         }
 
@@ -283,13 +289,19 @@ unsafe fn apply_patch(_py: Python<'_>, fn_ptr: *mut PyObject, target: *mut PyObj
             return -1;
         }
 
-        if fn_ptr.set_attr_cstr(crate::cstr!("__copium_original__"), current_code) < 0 {
+        if fn_ptr
+            .set_attr_cstr(crate::cstr!("__copium_original__"), current_code)
+            .failed()
+        {
             current_code.decref();
             return -1;
         }
         current_code.decref();
 
-        if fn_ptr.set_attr_cstr(crate::cstr!("__wrapped__"), target) < 0 {
+        if fn_ptr
+            .set_attr_cstr(crate::cstr!("__wrapped__"), target)
+            .failed()
+        {
             cleanup_patch_attrs(fn_ptr);
             return -1;
         }
@@ -300,7 +312,7 @@ unsafe fn apply_patch(_py: Python<'_>, fn_ptr: *mut PyObject, target: *mut PyObj
             return -1;
         }
 
-        if fn_ptr.set_attr_cstr(crate::cstr!("__code__"), new_code) < 0 {
+        if fn_ptr.set_attr_cstr(crate::cstr!("__code__"), new_code).failed() {
             new_code.decref();
             cleanup_patch_attrs(fn_ptr);
             return -1;
@@ -323,7 +335,10 @@ unsafe fn unapply_patch(_py: Python<'_>, fn_ptr: *mut PyObject) -> i32 {
             return -1;
         }
 
-        if fn_ptr.set_attr_cstr(crate::cstr!("__code__"), original_code) < 0 {
+        if fn_ptr
+            .set_attr_cstr(crate::cstr!("__code__"), original_code)
+            .failed()
+        {
             original_code.decref();
             return -1;
         }

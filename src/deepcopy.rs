@@ -124,7 +124,7 @@ impl PyDeepCopy for *mut PyListObject {
                 copied.steal_item_unchecked(i, ellipsis);
             }
 
-            if memo.memoize(self, copied, &probe) < 0 {
+            if memo.memoize(self, copied, &probe).failed() {
                 copied.decref();
                 return None;
             }
@@ -212,7 +212,7 @@ impl PyDeepCopy for *mut PyTupleObject {
                 return ok(NonNull::new_unchecked(existing));
             }
 
-            if memo.memoize(self, copied, &probe) < 0 {
+            if memo.memoize(self, copied, &probe).failed() {
                 copied.decref();
                 return None;
             }
@@ -227,7 +227,7 @@ impl PyDeepCopy for *mut PyDictObject {
         unsafe {
             let copied = py::dict::new_presized(self.len())?;
 
-            if memo.memoize(self, copied, &probe) < 0 {
+            if memo.memoize(self, copied, &probe).failed() {
                 copied.decref();
                 return None;
             }
@@ -238,14 +238,13 @@ impl PyDeepCopy for *mut PyDictObject {
             let mut value: *mut PyObject = ptr::null_mut();
 
             loop {
-                let flag = guard.next(&mut key, &mut value);
-                if flag == 0 {
-                    break;
-                }
-                if flag < 0 {
+                let Some(has_item) = guard.next(&mut key, &mut value) else {
                     memo.forget(self, &probe);
                     copied.decref();
                     return None;
+                };
+                if !has_item {
+                    break;
                 }
 
                 let key_copy = deepcopy(key, memo);
@@ -268,7 +267,7 @@ impl PyDeepCopy for *mut PyDictObject {
 
                 let rc = copied.set_item_steal_two(key_copy, val_copy);
 
-                if unlikely(rc < 0) {
+                if rc.failed() {
                     memo.forget(self, &probe);
                     copied.decref();
                     return None;
@@ -306,7 +305,7 @@ impl PyDeepCopy for *mut PySetObject {
                 return None;
             };
 
-            if memo.memoize(self, copied, &probe) < 0 {
+            if memo.memoize(self, copied, &probe).failed() {
                 snapshot.decref();
                 copied.decref();
                 return None;
@@ -324,7 +323,7 @@ impl PyDeepCopy for *mut PySetObject {
                 let raw = item_copy;
                 let rc = copied.add_item(raw);
                 raw.decref();
-                if rc < 0 {
+                if rc.failed() {
                     snapshot.decref();
                     memo.forget(self, &probe);
                     copied.decref();
@@ -388,7 +387,7 @@ impl PyDeepCopy for *mut PyFrozensetObject {
                 return None;
             };
 
-            if memo.memoize(self, copied, &probe) < 0 {
+            if memo.memoize(self, copied, &probe).failed() {
                 copied.decref();
                 return None;
             }
@@ -408,7 +407,7 @@ impl PyDeepCopy for *mut PyByteArrayObject {
                 ptr::copy_nonoverlapping(self.as_ptr(), copied.as_mut_ptr(), sz as usize);
             }
 
-            if memo.memoize(self, copied, &probe) < 0 {
+            if memo.memoize(self, copied, &probe).failed() {
                 copied.decref();
                 return None;
             }
@@ -437,7 +436,7 @@ impl PyDeepCopy for *mut PyMethodObject {
                 return None;
             };
 
-            if memo.memoize(self, copied, &probe) < 0 {
+            if memo.memoize(self, copied, &probe).failed() {
                 copied.decref();
                 return None;
             }
@@ -451,11 +450,13 @@ impl PyDeepCopy for *mut PyObject {
     unsafe fn deepcopy<M: Memo>(self, memo: &mut M, probe: M::Probe) -> PyResult {
         unsafe {
             let mut custom_deepcopy_method: *mut PyObject = ptr::null_mut();
-            let has = self.get_optional_attr(py_str!("__deepcopy__"), &mut custom_deepcopy_method);
-            if has < 0 {
+            let Some(has_custom_deepcopy_method) = self
+                .get_optional_attr(py_str!("__deepcopy__"), &mut custom_deepcopy_method)
+                .found()
+            else {
                 return None;
-            }
-            if has > 0 {
+            };
+            if has_custom_deepcopy_method {
                 return deepcopy_custom(self, custom_deepcopy_method, memo, probe);
             }
 
@@ -500,7 +501,7 @@ unsafe fn deepcopy_custom<M: Memo>(
         }
 
         if copied != object {
-            if memo.memoize(object, copied, &probe) < 0 {
+            if memo.memoize(object, copied, &probe).failed() {
                 copied.decref();
                 return None;
             }

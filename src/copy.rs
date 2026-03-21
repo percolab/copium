@@ -80,11 +80,12 @@ impl PyCopy for *mut PyObject {
     unsafe fn copy(self) -> PyResult {
         unsafe {
             let mut custom_copy: *mut PyObject = ptr::null_mut();
-            let has_custom_copy = self.get_optional_attr(py_str!("__copy__"), &mut custom_copy);
-            if has_custom_copy < 0 {
+            let Some(has_custom_copy) =
+                self.get_optional_attr(py_str!("__copy__"), &mut custom_copy).found()
+            else {
                 return None;
-            }
-            if has_custom_copy > 0 {
+            };
+            if has_custom_copy {
                 let copied = custom_copy.call();
                 custom_copy.decref();
                 if copied.is_null() {
@@ -114,10 +115,12 @@ unsafe fn reconstruct_shallow_instance(
 unsafe fn apply_setstate(instance: *mut PyObject, state: *mut PyObject) -> c_int {
     unsafe {
         let mut setstate: *mut PyObject = ptr::null_mut();
-        if instance.get_optional_attr(py_str!("__setstate__"), &mut setstate) < 0 {
+        let Some(has_setstate) =
+            instance.get_optional_attr(py_str!("__setstate__"), &mut setstate).found()
+        else {
             return -1;
-        }
-        if setstate.is_null() {
+        };
+        if !has_setstate {
             return 0;
         }
 
@@ -146,7 +149,7 @@ unsafe fn apply_dict_state(instance: *mut PyObject, dict_state: *mut PyObject) -
             let instance_dictionary = PyDictObject::cast_unchecked(instance_dict);
             let result = instance_dictionary.merge(dict_state, true);
             instance_dict.decref();
-            if result < 0 {
+            if result.failed() {
                 let message = py::unicode::from_format!(
                     crate::cstr!(
                         "dict state from %s.__reduce__ must be a dict or mapping, got %.200s"
@@ -157,8 +160,9 @@ unsafe fn apply_dict_state(instance: *mut PyObject, dict_state: *mut PyObject) -
                 if !message.is_null() {
                     reduce::chain_typed_type_error(message);
                 }
+                return -1;
             }
-            return result;
+            return 0;
         }
 
         let dict_state_dictionary = PyDictObject::cast_unchecked(dict_state);
@@ -173,7 +177,7 @@ unsafe fn apply_dict_state(instance: *mut PyObject, dict_state: *mut PyObject) -
         let mut result: c_int = 0;
 
         while dict_state_dictionary.dict_next(&mut position, &mut key, &mut value) {
-            if instance_dict.setitem(key, value) < 0 {
+            if instance_dict.setitem(key, value).failed() {
                 result = -1;
                 break;
             }
@@ -248,7 +252,7 @@ unsafe fn apply_slot_state(instance: *mut PyObject, slot_state: *mut PyObject) -
                 let value = sequence.fast_sequence_item_unchecked(1);
                 let set_result = instance.set_attr(key, value);
                 sequence.decref();
-                if set_result < 0 {
+                if set_result.failed() {
                     result = -1;
                     break;
                 }
@@ -269,7 +273,7 @@ unsafe fn apply_slot_state(instance: *mut PyObject, slot_state: *mut PyObject) -
         let slot_state_dictionary = PyDictObject::cast_unchecked(slot_state);
 
         while slot_state_dictionary.dict_next(&mut position, &mut key, &mut value) {
-            if instance.set_attr(key, value) < 0 {
+            if instance.set_attr(key, value).failed() {
                 result = -1;
                 break;
             }
@@ -439,7 +443,7 @@ unsafe fn apply_dictitems(instance: *mut PyObject, dictitems: *mut PyObject) -> 
             let set_result = instance.setitem(key, value);
             key.decref();
             value.decref();
-            if set_result < 0 {
+            if set_result.failed() {
                 result = -1;
                 break;
             }
