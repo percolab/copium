@@ -312,7 +312,10 @@ unsafe fn apply_patch(_py: Python<'_>, fn_ptr: *mut PyObject, target: *mut PyObj
             return -1;
         }
 
-        if fn_ptr.set_attr_cstr(crate::cstr!("__code__"), new_code).failed() {
+        if fn_ptr
+            .set_attr_cstr(crate::cstr!("__code__"), new_code)
+            .failed()
+        {
             new_code.decref();
             cleanup_patch_attrs(fn_ptr);
             return -1;

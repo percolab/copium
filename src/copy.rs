@@ -80,8 +80,9 @@ impl PyCopy for *mut PyObject {
     unsafe fn copy(self) -> PyResult {
         unsafe {
             let mut custom_copy: *mut PyObject = ptr::null_mut();
-            let Some(has_custom_copy) =
-                self.get_optional_attr(py_str!("__copy__"), &mut custom_copy).found()
+            let Some(has_custom_copy) = self
+                .get_optional_attr(py_str!("__copy__"), &mut custom_copy)
+                .found()
             else {
                 return None;
             };
@@ -115,8 +116,9 @@ unsafe fn reconstruct_shallow_instance(
 unsafe fn apply_setstate(instance: *mut PyObject, state: *mut PyObject) -> c_int {
     unsafe {
         let mut setstate: *mut PyObject = ptr::null_mut();
-        let Some(has_setstate) =
-            instance.get_optional_attr(py_str!("__setstate__"), &mut setstate).found()
+        let Some(has_setstate) = instance
+            .get_optional_attr(py_str!("__setstate__"), &mut setstate)
+            .found()
         else {
             return -1;
         };

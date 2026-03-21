@@ -135,7 +135,10 @@ unsafe fn error_is_ignored(error_identifier: *mut PyUnicodeObject) -> bool {
         let ignored_error_count = ignored_errors.length();
         for index in 0..ignored_error_count {
             let suffix = ignored_errors.get_borrowed_unchecked(index);
-            match error_identifier.tailmatch(suffix, 0, PY_SSIZE_T_MAX, 1).yes() {
+            match error_identifier
+                .tailmatch(suffix, 0, PY_SSIZE_T_MAX, 1)
+                .yes()
+            {
                 Some(true) => return true,
                 Some(false) => {}
                 None => py::err::clear(),

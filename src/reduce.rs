@@ -77,8 +77,9 @@ pub(crate) unsafe fn try_reduce_via_registry(
 pub(crate) unsafe fn call_reduce_method_preferring_ex(obj: *mut PyObject) -> *mut PyObject {
     unsafe {
         let mut reduce_ex: *mut PyObject = ptr::null_mut();
-        let Some(has_reduce_ex) =
-            obj.get_optional_attr(py_str!("__reduce_ex__"), &mut reduce_ex).found()
+        let Some(has_reduce_ex) = obj
+            .get_optional_attr(py_str!("__reduce_ex__"), &mut reduce_ex)
+            .found()
         else {
             return ptr::null_mut();
         };
@@ -93,7 +94,9 @@ pub(crate) unsafe fn call_reduce_method_preferring_ex(obj: *mut PyObject) -> *mu
             return res;
         }
         let mut reduce: *mut PyObject = ptr::null_mut();
-        let Some(has_reduce) = obj.get_optional_attr(py_str!("__reduce__"), &mut reduce).found()
+        let Some(has_reduce) = obj
+            .get_optional_attr(py_str!("__reduce__"), &mut reduce)
+            .found()
         else {
             return ptr::null_mut();
         };
@@ -349,7 +352,10 @@ unsafe fn reconstruct_newobj_ex<M: Memo>(
                 return ptr::null_mut();
             };
             coerced_kwargs = new_dictionary.into_ptr().cast();
-            if coerced_kwargs.merge(keyword_arguments_object, true).failed() {
+            if coerced_kwargs
+                .merge(keyword_arguments_object, true)
+                .failed()
+            {
                 let msg = py::unicode::from_format!(
                     crate::cstr!(
                         "__newobj_ex__ kwargs in %s.__reduce__ result must be a dict, not %.200s"
@@ -435,8 +441,9 @@ unsafe fn apply_setstate<M: Memo>(
 ) -> c_int {
     unsafe {
         let mut setstate: *mut PyObject = ptr::null_mut();
-        let Some(has_setstate) =
-            instance.get_optional_attr(py_str!("__setstate__"), &mut setstate).found()
+        let Some(has_setstate) = instance
+            .get_optional_attr(py_str!("__setstate__"), &mut setstate)
+            .found()
         else {
             return -1;
         };

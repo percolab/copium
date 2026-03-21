@@ -18,7 +18,11 @@ unsafe impl PyMutSeqPtr for *mut PyListObject {
 
     #[inline(always)]
     unsafe fn insert<T: IntoPyPtr>(self, index: Py_ssize_t, item: T) -> Status {
-        Status(pyo3_ffi::PyList_Insert(self.into_ptr(), index, item.into_ptr()))
+        Status(pyo3_ffi::PyList_Insert(
+            self.into_ptr(),
+            index,
+            item.into_ptr(),
+        ))
     }
 
     #[inline(always)]
@@ -35,7 +39,11 @@ unsafe impl PyMutSeqPtr for NonNull<PyListObject> {
 
     #[inline(always)]
     unsafe fn insert<T: IntoPyPtr>(self, index: Py_ssize_t, item: T) -> Status {
-        Status(pyo3_ffi::PyList_Insert(self.into_ptr(), index, item.into_ptr()))
+        Status(pyo3_ffi::PyList_Insert(
+            self.into_ptr(),
+            index,
+            item.into_ptr(),
+        ))
     }
 
     #[inline(always)]

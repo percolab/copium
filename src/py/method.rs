@@ -37,5 +37,7 @@ pub unsafe fn new<F: IntoPyPtr, S: IntoPyPtr>(
     function: F,
     self_object: S,
 ) -> super::PyResult<ffi::PyMethodObject> {
-    NonNull::new(ffi::PyMethod_New(function.into_ptr(), self_object.into_ptr()) as *mut ffi::PyMethodObject)
+    NonNull::new(
+        ffi::PyMethod_New(function.into_ptr(), self_object.into_ptr()) as *mut ffi::PyMethodObject,
+    )
 }

@@ -52,18 +52,7 @@ macro_rules! impl_into_python_call_argument_for_numbers {
 }
 
 impl_into_python_call_argument_for_numbers!(
-    i8,
-    u8,
-    i16,
-    u16,
-    i32,
-    u32,
-    i64,
-    u64,
-    isize,
-    usize,
-    f32,
-    f64,
+    i8, u8, i16, u16, i32, u32, i64, u64, isize, usize, f32, f64,
 );
 
 macro_rules! call_function {
@@ -111,7 +100,7 @@ macro_rules! call_method_obj_args {
     }};
 }
 
-pub(crate) use call_method_obj_args;
 pub(crate) use call_function as function;
 pub(crate) use call_function_obj_args as function_obj_args;
+pub(crate) use call_method_obj_args;
 pub(crate) use call_method_obj_args as method_obj_args;

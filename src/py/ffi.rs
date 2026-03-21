@@ -11,21 +11,20 @@ use std::os::raw::c_int;
 use core::sync::atomic::Ordering;
 
 pub use pyo3_ffi::{
-    visitproc, vectorcallfunc, METH_FASTCALL, METH_KEYWORDS, METH_NOARGS, METH_O,
-    PY_SSIZE_T_MAX, PyBaseObject_Type, PyBool_Type, PyByteArrayObject, PyByteArray_Type,
-    PyBytes_Type, PyCFunction_Type, PyCodeObject, PyCode_Type, PyComplex_Type, PyDictObject,
-    PyDict_Type, PyEllipsis_Type, PyExc_AssertionError, PyExc_AttributeError,
-    PyExc_IndexError, PyExc_KeyError, PyExc_RecursionError, PyExc_RuntimeError,
-    PyExc_SystemError, PyExc_TypeError, PyExc_UserWarning, PyExc_ValueError, PyFloat_Type,
-    PyFrameObject, PyFrame_Type, PyFrozenSet_Type, PyFunction_Type, PyListObject, PyList_Type,
-    PyLongObject, PyLong_Type, PyMappingMethods, PyMethodDef, PyMethodDefPointer, PyModuleDef,
-    PyModuleDef_HEAD_INIT, PyModuleDef_Slot, PyObject, PySequenceMethods, PySetObject,
-    PySet_Type, PySliceObject, PySlice_Type, PyTupleObject, PyTuple_Type, PyTypeObject,
-    PyType_Type, PyUnicodeObject, PyUnicode_Type, Py_eval_input, Py_file_input, Py_hash_t,
-    Py_mod_exec, Py_ssize_t, Py_TPFLAGS_DEFAULT, Py_TPFLAGS_HAVE_GC, Py_None,
-    PyProperty_Type, PyRange_Type, _PyWeakref_RefType,
+    _PyWeakref_RefType, vectorcallfunc, visitproc, PyBaseObject_Type, PyBool_Type,
+    PyByteArrayObject, PyByteArray_Type, PyBytes_Type, PyCFunction_Type, PyCodeObject, PyCode_Type,
+    PyComplex_Type, PyDictObject, PyDict_Type, PyEllipsis_Type, PyExc_AssertionError,
+    PyExc_AttributeError, PyExc_IndexError, PyExc_KeyError, PyExc_RecursionError,
+    PyExc_RuntimeError, PyExc_SystemError, PyExc_TypeError, PyExc_UserWarning, PyExc_ValueError,
+    PyFloat_Type, PyFrameObject, PyFrame_Type, PyFrozenSet_Type, PyFunction_Type, PyListObject,
+    PyList_Type, PyLongObject, PyLong_Type, PyMappingMethods, PyMethodDef, PyMethodDefPointer,
+    PyModuleDef, PyModuleDef_HEAD_INIT, PyModuleDef_Slot, PyObject, PyProperty_Type, PyRange_Type,
+    PySequenceMethods, PySetObject, PySet_Type, PySliceObject, PySlice_Type, PyTupleObject,
+    PyTuple_Type, PyTypeObject, PyType_Type, PyUnicodeObject, PyUnicode_Type, Py_None,
+    Py_TPFLAGS_DEFAULT, Py_TPFLAGS_HAVE_GC, Py_eval_input, Py_file_input, Py_hash_t, Py_mod_exec,
+    Py_ssize_t, METH_FASTCALL, METH_KEYWORDS, METH_NOARGS, METH_O, PY_SSIZE_T_MAX,
 };
-use pyo3_ffi::{Py_DECREF, PyDict_SetItem, Py_SIZE, Py_TPFLAGS_LIST_SUBCLASS};
+use pyo3_ffi::{PyDict_SetItem, Py_DECREF, Py_SIZE, Py_TPFLAGS_LIST_SUBCLASS};
 
 #[cfg(all(Py_3_14, Py_GIL_DISABLED))]
 pub use pyo3_ffi::{Py_MOD_GIL_NOT_USED, Py_mod_gil};
@@ -186,10 +185,7 @@ pub unsafe fn tp_flags_of(type_object: *mut PyTypeObject) -> c_ulong {
 }
 
 #[inline(always)]
-pub unsafe fn PySequence_Fast_GET_ITEM(
-    object: *mut PyObject,
-    index: Py_ssize_t,
-) -> *mut PyObject {
+pub unsafe fn PySequence_Fast_GET_ITEM(object: *mut PyObject, index: Py_ssize_t) -> *mut PyObject {
     unsafe {
         if (tp_flags_of((*object).ob_type) & (Py_TPFLAGS_LIST_SUBCLASS as c_ulong)) != 0 {
             *(*(object as *mut PyListObject)).ob_item.add(index as usize)

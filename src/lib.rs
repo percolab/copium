@@ -20,8 +20,8 @@ mod py;
 mod recursion;
 mod reduce;
 mod state;
-use deepcopy::Borrowed;
 use crate::memo::PyMemoObject;
+use deepcopy::Borrowed;
 use memo::{AnyMemo, DictMemo};
 use py::*;
 use state::{MemoMode, STATE};
@@ -445,7 +445,10 @@ pub unsafe fn add_submodule(parent: *mut PyObject, name: &CStr, submodule: *mut 
             return -1;
         }
 
-        if submodule.set_attr_cstr(cstr!("__name__"), canonical).failed() {
+        if submodule
+            .set_attr_cstr(cstr!("__name__"), canonical)
+            .failed()
+        {
             canonical.decref();
             submodule.decref();
             return -1;

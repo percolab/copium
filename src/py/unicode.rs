@@ -48,15 +48,13 @@ unsafe impl<T: PyTypeInfo> PyUnicodePtr for *mut T {
         end: Py_ssize_t,
         direction: i32,
     ) -> Predicate {
-        Predicate(
-            pyo3_ffi::PyUnicode_Tailmatch(
+        Predicate(pyo3_ffi::PyUnicode_Tailmatch(
             self.into_ptr(),
             substring as *mut PyObject,
             start,
             end,
             direction as c_int,
-            ) as c_int,
-        )
+        ) as c_int)
     }
 }
 
@@ -89,15 +87,13 @@ unsafe impl PyUnicodePtr for NonNull<PyUnicodeObject> {
         end: Py_ssize_t,
         direction: i32,
     ) -> Predicate {
-        Predicate(
-            pyo3_ffi::PyUnicode_Tailmatch(
+        Predicate(pyo3_ffi::PyUnicode_Tailmatch(
             self.into_ptr(),
             substring as *mut PyObject,
             start,
             end,
             direction as c_int,
-            ) as c_int,
-        )
+        ) as c_int)
     }
 }
 
@@ -108,10 +104,10 @@ pub unsafe fn from_cstr(value: &CStr) -> super::PyResult<PyUnicodeObject> {
 
 #[inline(always)]
 pub unsafe fn from_str_and_size(value: &str) -> super::PyResult<PyUnicodeObject> {
-    NonNull::new(
-        pyo3_ffi::PyUnicode_FromStringAndSize(value.as_ptr().cast(), value.len() as Py_ssize_t)
-            as *mut PyUnicodeObject,
-    )
+    NonNull::new(pyo3_ffi::PyUnicode_FromStringAndSize(
+        value.as_ptr().cast(),
+        value.len() as Py_ssize_t,
+    ) as *mut PyUnicodeObject)
 }
 
 macro_rules! from_format {
