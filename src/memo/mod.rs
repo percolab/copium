@@ -7,13 +7,13 @@ mod tss;
 
 use std::ptr;
 
+use crate::py::{IntoPyPtr, PyObject, PyTypeInfo};
 pub use any::AnyMemo;
 pub use dict::DictMemo;
 pub use native::PyMemoObject;
 pub use pytype::{memo_ready_type, Memo_Type};
 pub use table::{KeepaliveVec, MemoTable, UndoLog};
 pub use tss::{cleanup_memo, get_memo, pymemo_alloc};
-use crate::py::{PyObject, PyTypeInfo};
 
 pub type MemoCheckpoint = usize;
 
@@ -33,10 +33,10 @@ pub trait Memo: Sized {
         self.recall(object).1
     }
 
-    unsafe fn memoize<T: PyTypeInfo>(
+    unsafe fn memoize<T: PyTypeInfo, C: IntoPyPtr>(
         &mut self,
         original: *mut T,
-        copy: *mut T,
+        copy: C,
         probe: &Self::Probe,
     ) -> i32;
 

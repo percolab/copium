@@ -1,8 +1,9 @@
 use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict};
+use std::ptr;
 
-use crate::py::{self, PyObject, PyObjectPtr, PySeqPtr};
+use crate::py::{self, PyObject, PyObjectPtr, PySeqPtr, PyTupleObject};
 use crate::state::{MemoMode, OnIncompatible, STATE};
 
 // ══════════════════════════════════════════════════════════════
@@ -111,7 +112,10 @@ fn apply(
     if let Some(suppress_warnings_object) = suppress_warnings {
         unsafe {
             let new_tuple = if suppress_warnings_object.is_none() {
-                py::tuple::new(0)
+                match py::tuple::new(0) {
+                    Some(tuple) => tuple.as_ptr(),
+                    None => ptr::null_mut(),
+                }
             } else {
                 suppress_warnings_object.as_ptr().sequence_to_tuple()
             };
@@ -175,12 +179,14 @@ fn get(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
 
     let suppress_warnings_tuple = unsafe {
         if !ignored_errors.is_null() {
-            ignored_errors.newref().cast()
+            ignored_errors.newref().cast::<PyTupleObject>()
         } else {
-            py::tuple::new(0)
+            py::tuple::new(0).ok_or_else(|| {
+                PyErr::take(py).unwrap_or_else(|| PyRuntimeError::new_err("PyTuple_New failed"))
+            })?
         }
     };
-    let sw_obj = unsafe { Bound::from_owned_ptr(py, suppress_warnings_tuple.cast()) }
+    let sw_obj = unsafe { Bound::from_owned_ptr(py, suppress_warnings_tuple.as_ptr().cast()) }
         .cast_into::<pyo3::types::PyTuple>()?;
     dict.set_item("suppress_warnings", sw_obj)?;
 

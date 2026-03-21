@@ -110,16 +110,16 @@ unsafe impl PyMutSetPtr for NonNull<PySetObject> {
 }
 
 #[inline(always)]
-pub unsafe fn new() -> *mut PySetObject {
-    pyo3_ffi::PySet_New(ptr::null_mut()) as *mut PySetObject
+pub unsafe fn new() -> super::PyResult<PySetObject> {
+    NonNull::new(pyo3_ffi::PySet_New(ptr::null_mut()) as *mut PySetObject)
 }
 
 #[inline(always)]
-pub unsafe fn from<T: PyTypeInfo>(iterable: *mut T) -> *mut PySetObject {
-    pyo3_ffi::PySet_New(iterable as *mut PyObject) as *mut PySetObject
+pub unsafe fn from<T: IntoPyPtr>(iterable: T) -> super::PyResult<PySetObject> {
+    NonNull::new(pyo3_ffi::PySet_New(iterable.into_ptr()) as *mut PySetObject)
 }
 
 #[inline(always)]
-pub unsafe fn frozen_from<T: PyTypeInfo>(iterable: *mut T) -> *mut PyFrozensetObject {
-    pyo3_ffi::PyFrozenSet_New(iterable as *mut PyObject) as *mut PyFrozensetObject
+pub unsafe fn frozen_from<T: IntoPyPtr>(iterable: T) -> super::PyResult<PyFrozensetObject> {
+    NonNull::new(pyo3_ffi::PyFrozenSet_New(iterable.into_ptr()) as *mut PyFrozensetObject)
 }

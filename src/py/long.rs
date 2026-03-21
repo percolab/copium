@@ -34,8 +34,8 @@ unsafe impl PyLongPtr for NonNull<PyLongObject> {
 }
 
 #[inline(always)]
-pub unsafe fn from_i64(value: i64) -> *mut PyLongObject {
-    pyo3_ffi::PyLong_FromLong(value as libc::c_long) as *mut PyLongObject
+pub unsafe fn from_i64(value: i64) -> super::PyResult<PyLongObject> {
+    NonNull::new(pyo3_ffi::PyLong_FromLong(value as libc::c_long) as *mut PyLongObject)
 }
 
 #[inline(always)]

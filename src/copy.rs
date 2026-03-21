@@ -1,19 +1,9 @@
-use crate::deepcopy::PyResult;
-use crate::py::{self, *};
+use crate::py::{self, ok, PyResult, *};
 use crate::py_str;
 use crate::reduce::{self, ReduceKind};
 use std::os::raw::c_int;
 use std::ptr;
-
-macro_rules! check {
-    ($expression:expr) => {{
-        let pointer = $expression;
-        if pointer.is_null() {
-            return PyResult::error();
-        }
-        pointer
-    }};
-}
+use std::ptr::NonNull;
 
 trait PyCopy {
     unsafe fn copy(self) -> PyResult;
@@ -24,7 +14,7 @@ pub unsafe fn copy(object: *mut PyObject) -> PyResult {
         let cls = object.class();
 
         if cls.is_atomic_immutable() || cls.is_immutable_collection() || cls.is_type_subclass() {
-            return PyResult::ok(object.newref());
+            return Some(object.newref());
         }
 
         if let Some(object) = PyListObject::cast_exact(object, cls) {
@@ -48,7 +38,7 @@ impl PyCopy for *mut PyListObject {
     unsafe fn copy(self) -> PyResult {
         unsafe {
             let size = self.length();
-            let copied = check!(py::list::new(size));
+            let copied = py::list::new(size)?;
 
             for index in 0..size {
                 let item = self.get_borrowed_unchecked(index);
@@ -56,20 +46,20 @@ impl PyCopy for *mut PyListObject {
                 copied.steal_item_unchecked(index, item);
             }
 
-            PyResult::ok(copied)
+            ok(copied)
         }
     }
 }
 
 impl PyCopy for *mut PyDictObject {
     unsafe fn copy(self) -> PyResult {
-        unsafe { PyResult::ok(check!(self.dict_copy())) }
+        unsafe { ok(NonNull::new(self.dict_copy())?) }
     }
 }
 
 impl PyCopy for *mut PySetObject {
     unsafe fn copy(self) -> PyResult {
-        unsafe { PyResult::ok(check!(py::set::from(self))) }
+        unsafe { ok(py::set::from(self)?) }
     }
 }
 
@@ -77,11 +67,11 @@ impl PyCopy for *mut PyByteArrayObject {
     unsafe fn copy(self) -> PyResult {
         unsafe {
             let size = self.length();
-            let copied = check!(py::bytearray::new(size));
+            let copied = py::bytearray::new(size)?;
             if size > 0 {
                 ptr::copy_nonoverlapping(self.as_mut_ptr(), copied.as_mut_ptr(), size as usize);
             }
-            PyResult::ok(copied)
+            ok(copied)
         }
     }
 }
@@ -92,15 +82,15 @@ impl PyCopy for *mut PyObject {
             let mut custom_copy: *mut PyObject = ptr::null_mut();
             let has_custom_copy = self.get_optional_attr(py_str!("__copy__"), &mut custom_copy);
             if has_custom_copy < 0 {
-                return PyResult::error();
+                return None;
             }
             if has_custom_copy > 0 {
                 let copied = custom_copy.call();
                 custom_copy.decref();
                 if copied.is_null() {
-                    return PyResult::error();
+                    return None;
                 }
-                return PyResult::ok(copied);
+                return ok(NonNull::new_unchecked(copied));
             }
 
             copy_via_reduce(self)
@@ -495,12 +485,12 @@ unsafe fn copy_via_reduce(object: *mut PyObject) -> PyResult {
         let mut reduce_result = reduce::try_reduce_via_registry(object, class);
         if reduce_result.is_null() {
             if !py::err::occurred().is_null() {
-                return PyResult::error();
+                return None;
             }
 
             reduce_result = reduce::call_reduce_method_preferring_ex(object);
             if reduce_result.is_null() {
-                return PyResult::error();
+                return None;
             }
         }
 
@@ -509,27 +499,27 @@ unsafe fn copy_via_reduce(object: *mut PyObject) -> PyResult {
         match kind {
             ReduceKind::Error => {
                 reduce_result.decref();
-                PyResult::error()
+                None
             }
             ReduceKind::String => {
                 reduce_result.decref();
-                PyResult::ok(object.newref())
+                Some(object.newref())
             }
             ReduceKind::Tuple => {
                 let copied = reconstruct_shallow_instance(parts.callable, parts.argument_tuple);
                 if copied.is_null() {
                     reduce_result.decref();
-                    return PyResult::error();
+                    return None;
                 }
 
                 if reconstruct_state(copied, parts.state, parts.listitems, parts.dictitems) < 0 {
                     copied.decref();
                     reduce_result.decref();
-                    return PyResult::error();
+                    return None;
                 }
 
                 reduce_result.decref();
-                PyResult::ok(copied)
+                ok(NonNull::new_unchecked(copied))
             }
         }
     }

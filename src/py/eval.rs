@@ -1,7 +1,7 @@
 use pyo3_ffi::*;
 use std::ffi::CStr;
 
-use super::PyTypeInfo;
+use super::{IntoPyPtr, PyTypeInfo};
 
 #[inline(always)]
 pub unsafe fn builtins() -> *mut PyDictObject {
@@ -9,17 +9,17 @@ pub unsafe fn builtins() -> *mut PyDictObject {
 }
 
 #[inline(always)]
-pub unsafe fn run_string<G: PyTypeInfo, L: PyTypeInfo>(
+pub unsafe fn run_string<G: IntoPyPtr, L: IntoPyPtr>(
     code: &CStr,
     start: i32,
-    globals: *mut G,
-    locals: *mut L,
+    globals: G,
+    locals: L,
 ) -> *mut PyObject {
     pyo3_ffi::PyRun_StringFlags(
         code.as_ptr(),
         start,
-        globals as *mut PyObject,
-        locals as *mut PyObject,
+        globals.into_ptr(),
+        locals.into_ptr(),
         std::ptr::null_mut(),
     )
 }

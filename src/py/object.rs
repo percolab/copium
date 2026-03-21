@@ -31,7 +31,7 @@ pub unsafe trait PyObjectPtr: Sized {
     unsafe fn incref(self);
     unsafe fn decref(self);
     unsafe fn decref_nullable(self);
-    unsafe fn newref(self) -> *mut PyObject;
+    unsafe fn newref(self) -> NonNull<PyObject>;
 
     unsafe fn getattr<N: IntoPyPtr>(self, name: N) -> *mut PyObject;
     unsafe fn getattr_cstr(self, name: &CStr) -> *mut PyObject;
@@ -119,8 +119,8 @@ unsafe impl<T: PyTypeInfo> PyObjectPtr for *mut T {
     }
 
     #[inline(always)]
-    unsafe fn newref(self) -> *mut PyObject {
-        pyo3_ffi::Py_NewRef(self.into_ptr())
+    unsafe fn newref(self) -> NonNull<PyObject> {
+        NonNull::new_unchecked(pyo3_ffi::Py_NewRef(self.into_ptr()))
     }
 
     #[inline(always)]
@@ -326,8 +326,8 @@ unsafe impl<T: PyTypeInfo> PyObjectPtr for NonNull<T> {
     }
 
     #[inline(always)]
-    unsafe fn newref(self) -> *mut PyObject {
-        pyo3_ffi::Py_NewRef(self.into_ptr())
+    unsafe fn newref(self) -> NonNull<PyObject> {
+        NonNull::new_unchecked(pyo3_ffi::Py_NewRef(self.into_ptr()))
     }
 
     #[inline(always)]

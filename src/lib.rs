@@ -143,7 +143,7 @@ pub(crate) unsafe extern "C" fn py_deepcopy(
         if likely(memo_arg == py::NoneObject) {
             let tp = obj.class();
             if tp.is_atomic_immutable() {
-                return obj.newref();
+                return obj.newref().into_ptr();
             }
 
             if likely(STATE.memo_mode == MemoMode::Native) {
@@ -157,11 +157,10 @@ pub(crate) unsafe extern "C" fn py_deepcopy(
             }
 
             // memo="dict" config
-            let dict = py::dict::new_presized(0);
-            if dict.is_null() {
+            let Some(dict) = py::dict::new_presized(0) else {
                 return ptr::null_mut();
-            }
-            let mut m = DictMemo::new(dict as _);
+            };
+            let mut m = DictMemo::new(dict.into_ptr().cast());
             let result = deepcopy::deepcopy(obj, &mut m);
             drop(m);
             dict.decref();
@@ -234,11 +233,10 @@ unsafe extern "C" fn py_replace(
             return ptr::null_mut();
         }
 
-        let posargs = py::tuple::new(1);
-        if posargs.is_null() {
+        let Some(posargs) = py::tuple::new(1) else {
             func.decref();
             return ptr::null_mut();
-        }
+        };
         posargs.steal_item_unchecked(0, obj.newref());
 
         let mut kwargs: *mut PyObject = ptr::null_mut();
@@ -248,13 +246,12 @@ unsafe extern "C" fn py_replace(
             keyword_names.length()
         };
         if kwcount > 0 {
-            let keyword_arguments = py::dict::new();
-            kwargs = keyword_arguments.cast();
-            if kwargs.is_null() {
+            let Some(keyword_arguments) = py::dict::new() else {
                 func.decref();
                 posargs.decref();
                 return ptr::null_mut();
-            }
+            };
+            kwargs = keyword_arguments.into_ptr();
             for i in 0..kwcount {
                 let key = keyword_names.get_borrowed_unchecked(i);
                 let val = *args.offset(nargs + i);

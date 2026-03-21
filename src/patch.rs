@@ -338,7 +338,7 @@ unsafe fn unapply_patch(_py: Python<'_>, fn_ptr: *mut PyObject) -> i32 {
 //  PyO3 wrappers — cold path, boilerplate handled by macros
 // ══════════════════════════════════════════════════════════════
 
-fn require_py_function<'py>(obj: Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+fn require_py_function<'py>(obj: Bound<'py, PyAny>) -> pyo3::PyResult<Bound<'py, PyAny>> {
     if !obj.is_instance_of::<PyFunction>() {
         return Err(PyTypeError::new_err(
             "copy.deepcopy is not a Python function",
@@ -352,7 +352,7 @@ fn take_py_err(py: Python<'_>) -> PyErr {
 }
 
 #[pyfunction]
-fn enable(py: Python<'_>) -> PyResult<bool> {
+fn enable(py: Python<'_>) -> pyo3::PyResult<bool> {
     let copy_mod = py.import("copy")?;
     let stdlib_dc = require_py_function(copy_mod.getattr("deepcopy")?)?;
     let fn_ptr = stdlib_dc.as_ptr();
@@ -371,7 +371,7 @@ fn enable(py: Python<'_>) -> PyResult<bool> {
 }
 
 #[pyfunction]
-fn disable(py: Python<'_>) -> PyResult<bool> {
+fn disable(py: Python<'_>) -> pyo3::PyResult<bool> {
     let copy_mod = py.import("copy")?;
     let stdlib_dc = require_py_function(copy_mod.getattr("deepcopy")?)?;
     let fn_ptr = stdlib_dc.as_ptr();
@@ -388,7 +388,7 @@ fn disable(py: Python<'_>) -> PyResult<bool> {
 }
 
 #[pyfunction]
-fn enabled(py: Python<'_>) -> PyResult<bool> {
+fn enabled(py: Python<'_>) -> pyo3::PyResult<bool> {
     let copy_mod = py.import("copy")?;
     let stdlib_dc = require_py_function(copy_mod.getattr("deepcopy")?)?;
     Ok(unsafe { is_patched(stdlib_dc.as_ptr()) })
@@ -400,7 +400,7 @@ fn enabled(py: Python<'_>) -> PyResult<bool> {
 
 pub unsafe fn create_module(parent: *mut PyObject) -> i32 {
     let py = unsafe { Python::assume_attached() };
-    let result: PyResult<()> = (|| {
+    let result: pyo3::PyResult<()> = (|| {
         let m = pyo3::types::PyModule::new(py, "patch")?;
         m.add_function(wrap_pyfunction!(enable, &m)?)?;
         m.add_function(wrap_pyfunction!(disable, &m)?)?;

@@ -1,9 +1,9 @@
-use super::{PyObject, PyTypeInfo};
+use super::{IntoPyPtr, PyObject};
 
 #[cfg(Py_GIL_DISABLED)]
 #[inline(always)]
-pub unsafe fn begin<T: PyTypeInfo>(critical_section: &mut PyCriticalSection, object: *mut T) {
-    pyo3_ffi::PyCriticalSection_Begin(critical_section, object as *mut PyObject)
+pub unsafe fn begin<T: IntoPyPtr>(critical_section: &mut PyCriticalSection, object: T) {
+    pyo3_ffi::PyCriticalSection_Begin(critical_section, object.into_ptr())
 }
 
 #[cfg(Py_GIL_DISABLED)]
@@ -11,7 +11,7 @@ pub use pyo3_ffi::{PyCriticalSection, PyCriticalSection2};
 
 #[cfg(not(Py_GIL_DISABLED))]
 #[inline(always)]
-pub unsafe fn begin<T: PyTypeInfo>(critical_section: &mut (), object: *mut T) {
+pub unsafe fn begin<T: IntoPyPtr>(critical_section: &mut (), object: T) {
     let _ = critical_section;
     let _ = object;
 }
@@ -41,7 +41,7 @@ impl Drop for CriticalSectionGuard {
 }
 
 #[inline(always)]
-pub fn enter<F, R, T: PyTypeInfo>(object: *mut T, f: F) -> R
+pub fn enter<F, R, T: IntoPyPtr>(object: T, f: F) -> R
 where
     F: FnOnce() -> R,
 {

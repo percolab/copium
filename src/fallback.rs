@@ -75,7 +75,12 @@ unsafe fn getattr_unicode_or_null<T: PyTypeInfo>(
 }
 
 unsafe fn new_unicode_from_string(value: &str) -> *mut PyUnicodeObject {
-    unsafe { py::unicode::from_str_and_size(value) }
+    unsafe {
+        match py::unicode::from_str_and_size(value) {
+            Some(pointer) => pointer.as_ptr(),
+            None => ptr::null_mut(),
+        }
+    }
 }
 
 unsafe fn build_error_identifier(
@@ -92,7 +97,10 @@ unsafe fn build_error_identifier(
 
         if type_name.is_null() {
             py::err::clear();
-            type_name = py::unicode::from_cstr(crate::cstr!("Exception"));
+            type_name = match py::unicode::from_cstr(crate::cstr!("Exception")) {
+                Some(pointer) => pointer.as_ptr(),
+                None => ptr::null_mut(),
+            };
             if type_name.is_null() {
                 return ptr::null_mut();
             }
@@ -289,7 +297,10 @@ unsafe fn get_caller_frame_info() -> *mut PyTupleObject {
                     break;
                 }
 
-                line_number_object = py::long::from_i64(line_number as i64);
+                line_number_object = match py::long::from_i64(line_number as i64) {
+                    Some(pointer) => pointer.as_ptr(),
+                    None => ptr::null_mut(),
+                };
                 if line_number_object.is_null() {
                     break;
                 }
@@ -301,7 +312,10 @@ unsafe fn get_caller_frame_info() -> *mut PyTupleObject {
                 ));
                 if line.is_null() {
                     py::err::clear();
-                    line = py::unicode::from_cstr(crate::cstr!(""));
+                    line = match py::unicode::from_cstr(crate::cstr!("")) {
+                        Some(pointer) => pointer.as_ptr(),
+                        None => ptr::null_mut(),
+                    };
                     if line.is_null() {
                         break;
                     }
@@ -310,20 +324,29 @@ unsafe fn get_caller_frame_info() -> *mut PyTupleObject {
                 let strip_method = line.getattr_cstr(crate::cstr!("strip"));
                 if strip_method.is_null() {
                     py::err::clear();
-                    stripped = py::unicode::from_cstr(crate::cstr!(""));
+                    stripped = match py::unicode::from_cstr(crate::cstr!("")) {
+                        Some(pointer) => pointer.as_ptr(),
+                        None => ptr::null_mut(),
+                    };
                 } else {
                     stripped = take_unicode_or_null(strip_method.call());
                     strip_method.decref();
                     if stripped.is_null() {
                         py::err::clear();
-                        stripped = py::unicode::from_cstr(crate::cstr!(""));
+                        stripped = match py::unicode::from_cstr(crate::cstr!("")) {
+                            Some(pointer) => pointer.as_ptr(),
+                            None => ptr::null_mut(),
+                        };
                     }
                 }
                 if stripped.is_null() {
                     break;
                 }
 
-                result = py::tuple::new(4);
+                result = match py::tuple::new(4) {
+                    Some(pointer) => pointer.as_ptr(),
+                    None => ptr::null_mut(),
+                };
                 if result.is_null() {
                     break;
                 }
@@ -434,7 +457,10 @@ unsafe fn format_combined_traceback(
         }
         traceback_lines = PyListObject::cast_unchecked(traceback_line_objects);
 
-        empty_string = py::unicode::from_cstr(crate::cstr!(""));
+        empty_string = match py::unicode::from_cstr(crate::cstr!("")) {
+            Some(pointer) => pointer.as_ptr(),
+            None => ptr::null_mut(),
+        };
         if empty_string.is_null() {
             cleanup_traceback_build!(
                 parts,
@@ -446,7 +472,10 @@ unsafe fn format_combined_traceback(
             );
         }
 
-        parts = py::list::new(0);
+        parts = match py::list::new(0) {
+            Some(pointer) => pointer.as_ptr(),
+            None => ptr::null_mut(),
+        };
         if parts.is_null() {
             cleanup_traceback_build!(
                 parts,
@@ -528,8 +557,9 @@ unsafe fn format_combined_traceback(
         }
 
         if !found_traceback_header && !caller_string.is_null() && !caller_inserted {
-            let header = py::unicode::from_cstr(crate::cstr!("Traceback (most recent call last):\n"));
-            if !header.is_null() {
+            if let Some(header) =
+                py::unicode::from_cstr(crate::cstr!("Traceback (most recent call last):\n"))
+            {
                 if parts.insert(0, header) == 0 {
                     let _ = parts.insert(1, caller_string);
                 }
@@ -568,7 +598,11 @@ unsafe fn emit_fallback_warning(
 
         if traceback_string.is_null() {
             py::err::clear();
-            traceback_string = py::unicode::from_cstr(crate::cstr!("[traceback unavailable]\n"));
+            traceback_string =
+                match py::unicode::from_cstr(crate::cstr!("[traceback unavailable]\n")) {
+                    Some(pointer) => pointer.as_ptr(),
+                    None => ptr::null_mut(),
+                };
             if traceback_string.is_null() {
                 status = -1;
                 finish_warning_emit!(
@@ -587,7 +621,10 @@ unsafe fn emit_fallback_warning(
 
         if module_name.is_null() {
             py::err::clear();
-            module_name = py::unicode::from_cstr(crate::cstr!("__main__"));
+            module_name = match py::unicode::from_cstr(crate::cstr!("__main__")) {
+                Some(pointer) => pointer.as_ptr(),
+                None => ptr::null_mut(),
+            };
             if module_name.is_null() {
                 status = -1;
                 finish_warning_emit!(
@@ -606,7 +643,10 @@ unsafe fn emit_fallback_warning(
 
         if type_name.is_null() {
             py::err::clear();
-            type_name = py::unicode::from_cstr(crate::cstr!("?"));
+            type_name = match py::unicode::from_cstr(crate::cstr!("?")) {
+                Some(pointer) => pointer.as_ptr(),
+                None => ptr::null_mut(),
+            };
             if type_name.is_null() {
                 status = -1;
                 finish_warning_emit!(
@@ -653,7 +693,8 @@ unsafe fn emit_fallback_warning(
         }
 
         if deepcopy_expression.is_null() {
-            deepcopy_expression = py::unicode::from_format!(crate::cstr!("deepcopy(%U())"), type_name);
+            deepcopy_expression =
+                py::unicode::from_format!(crate::cstr!("deepcopy(%U())"), type_name);
             if deepcopy_expression.is_null() {
                 status = -1;
                 finish_warning_emit!(

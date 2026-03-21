@@ -49,11 +49,10 @@ impl DictMemo {
                 return -1;
             }
 
-            let list = py::list::new(0);
-            if list.is_null() {
+            let Some(list) = py::list::new(0) else {
                 pykey.decref();
                 return -1;
-            }
+            };
 
             if self.dict.set_item(pykey, list) < 0 {
                 list.decref();
@@ -61,7 +60,7 @@ impl DictMemo {
                 return -1;
             }
 
-            self.keepalive = list;
+            self.keepalive = list.as_ptr();
             pykey.decref();
             0
         }
@@ -90,10 +89,10 @@ impl Memo for DictMemo {
     }
 
     #[inline(always)]
-    unsafe fn memoize<T: PyTypeInfo>(
+    unsafe fn memoize<T: PyTypeInfo, C: IntoPyPtr>(
         &mut self,
         original: *mut T,
-        copy: *mut T,
+        copy: C,
         _probe: &(),
     ) -> i32 {
         unsafe {

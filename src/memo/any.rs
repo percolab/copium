@@ -29,12 +29,8 @@ impl AnyMemo {
                 return -1;
             }
 
-            let existing = py::call::method_obj_args!(
-                self.object,
-                py_str!("get"),
-                pykey,
-                sentinel,
-            );
+            let existing =
+                py::call::method_obj_args!(self.object, py_str!("get"), pykey, sentinel,);
             if existing.is_null() {
                 pykey.decref();
                 return -1;
@@ -58,11 +54,10 @@ impl AnyMemo {
 
             existing.decref();
 
-            let list = py::list::new(0);
-            if list.is_null() {
+            let Some(list) = py::list::new(0) else {
                 pykey.decref();
                 return -1;
-            }
+            };
 
             if self.object.setitem(pykey, list) < 0 {
                 list.decref();
@@ -70,7 +65,7 @@ impl AnyMemo {
                 return -1;
             }
 
-            self.keepalive = list;
+            self.keepalive = list.as_ptr();
             pykey.decref();
             0
         }
@@ -89,12 +84,7 @@ impl Memo for AnyMemo {
                 return ((), ptr::null_mut());
             }
 
-            let found = py::call::method_obj_args!(
-                self.object,
-                py_str!("get"),
-                pykey,
-                sentinel,
-            );
+            let found = py::call::method_obj_args!(self.object, py_str!("get"), pykey, sentinel,);
             pykey.decref();
 
             if found.is_null() {
@@ -109,10 +99,10 @@ impl Memo for AnyMemo {
         }
     }
 
-    unsafe fn memoize<T: PyTypeInfo>(
+    unsafe fn memoize<T: PyTypeInfo, C: IntoPyPtr>(
         &mut self,
         original: *mut T,
-        copy: *mut T,
+        copy: C,
         _probe: &Self::Probe,
     ) -> i32 {
         unsafe {

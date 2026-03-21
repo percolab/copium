@@ -38,7 +38,7 @@ pub unsafe trait PyMapPtr: Sized {
         key: &mut *mut PyObject,
         value: &mut *mut PyObject,
     ) -> bool;
-    unsafe fn set_item_cstr<V: PyTypeInfo>(self, key: &CStr, value: *mut V) -> c_int;
+    unsafe fn set_item_cstr<V: IntoPyPtr>(self, key: &CStr, value: V) -> c_int;
     unsafe fn watch(self, watcher_id: i32) -> c_int;
     unsafe fn unwatch(self, watcher_id: i32) -> c_int;
 }
@@ -94,8 +94,8 @@ unsafe impl PyMapPtr for *mut PyDictObject {
     }
 
     #[inline(always)]
-    unsafe fn set_item_cstr<V: PyTypeInfo>(self, key: &CStr, value: *mut V) -> c_int {
-        pyo3_ffi::PyDict_SetItemString(self.into_ptr(), key.as_ptr(), value as *mut PyObject)
+    unsafe fn set_item_cstr<V: IntoPyPtr>(self, key: &CStr, value: V) -> c_int {
+        pyo3_ffi::PyDict_SetItemString(self.into_ptr(), key.as_ptr(), value.into_ptr())
     }
 
     #[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
@@ -178,8 +178,8 @@ unsafe impl PyMapPtr for NonNull<PyDictObject> {
     }
 
     #[inline(always)]
-    unsafe fn set_item_cstr<V: PyTypeInfo>(self, key: &CStr, value: *mut V) -> c_int {
-        pyo3_ffi::PyDict_SetItemString(self.into_ptr(), key.as_ptr(), value as *mut PyObject)
+    unsafe fn set_item_cstr<V: IntoPyPtr>(self, key: &CStr, value: V) -> c_int {
+        pyo3_ffi::PyDict_SetItemString(self.into_ptr(), key.as_ptr(), value.into_ptr())
     }
 
     #[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
@@ -212,13 +212,13 @@ unsafe impl PyMapPtr for NonNull<PyDictObject> {
 }
 
 #[inline(always)]
-pub unsafe fn new() -> *mut PyDictObject {
-    pyo3_ffi::PyDict_New() as *mut PyDictObject
+pub unsafe fn new() -> super::PyResult<PyDictObject> {
+    NonNull::new(pyo3_ffi::PyDict_New() as *mut PyDictObject)
 }
 
 #[inline(always)]
-pub unsafe fn new_presized(length: Py_ssize_t) -> *mut PyDictObject {
-    ffi::_PyDict_NewPresized(length) as *mut PyDictObject
+pub unsafe fn new_presized(length: Py_ssize_t) -> super::PyResult<PyDictObject> {
+    NonNull::new(ffi::_PyDict_NewPresized(length) as *mut PyDictObject)
 }
 
 #[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]

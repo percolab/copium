@@ -4,7 +4,9 @@
 #![allow(unused_unsafe)]
 
 use crate::memo::{Memo_Type, PyMemoObject};
+use std::ptr;
 use std::ptr::addr_of_mut;
+use std::ptr::NonNull;
 
 pub mod boolean;
 pub mod bytearray;
@@ -46,6 +48,27 @@ pub use status::{Predicate, Presence, Status};
 pub use type_object::PyTypeObjectPtr;
 pub use unicode::PyUnicodePtr;
 pub use vectorcall::PyVectorcallPtr;
+
+pub type PyResult<T = PyObject> = Option<NonNull<T>>;
+
+#[inline(always)]
+pub fn ok<T>(pointer: NonNull<T>) -> PyResult {
+    Some(pointer.cast())
+}
+
+pub trait PyResultExt {
+    fn into_raw(self) -> *mut PyObject;
+}
+
+impl<T> PyResultExt for Option<NonNull<T>> {
+    #[inline(always)]
+    fn into_raw(self) -> *mut PyObject {
+        match self {
+            Some(pointer) => pointer.as_ptr() as *mut PyObject,
+            None => ptr::null_mut(),
+        }
+    }
+}
 
 pub unsafe trait PyTypeInfo: Sized {
     fn type_ptr() -> *mut PyTypeObject;

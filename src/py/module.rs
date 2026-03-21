@@ -2,32 +2,28 @@ use pyo3_ffi::*;
 use std::ffi::CStr;
 use std::os::raw::c_int;
 
-use super::PyTypeInfo;
+use super::{IntoPyPtr, PyTypeInfo};
 
 pub unsafe trait PyModulePtr {
-    unsafe fn add_module_object<V: PyTypeInfo>(self, name: &CStr, object: *mut V) -> c_int;
+    unsafe fn add_module_object<V: IntoPyPtr>(self, name: &CStr, object: V) -> c_int;
     unsafe fn add_module_string_constant(self, name: &CStr, value: &CStr) -> c_int;
     unsafe fn module_name(self) -> *mut PyUnicodeObject;
 }
 
 unsafe impl<T: PyTypeInfo> PyModulePtr for *mut T {
     #[inline(always)]
-    unsafe fn add_module_object<V: PyTypeInfo>(self, name: &CStr, object: *mut V) -> c_int {
-        pyo3_ffi::PyModule_AddObject(
-            self as *mut PyObject,
-            name.as_ptr(),
-            object as *mut PyObject,
-        )
+    unsafe fn add_module_object<V: IntoPyPtr>(self, name: &CStr, object: V) -> c_int {
+        pyo3_ffi::PyModule_AddObject(self.into_ptr(), name.as_ptr(), object.into_ptr())
     }
 
     #[inline(always)]
     unsafe fn add_module_string_constant(self, name: &CStr, value: &CStr) -> c_int {
-        pyo3_ffi::PyModule_AddStringConstant(self as *mut PyObject, name.as_ptr(), value.as_ptr())
+        pyo3_ffi::PyModule_AddStringConstant(self.into_ptr(), name.as_ptr(), value.as_ptr())
     }
 
     #[inline(always)]
     unsafe fn module_name(self) -> *mut PyUnicodeObject {
-        pyo3_ffi::PyModule_GetNameObject(self as *mut PyObject) as *mut PyUnicodeObject
+        pyo3_ffi::PyModule_GetNameObject(self.into_ptr()) as *mut PyUnicodeObject
     }
 }
 

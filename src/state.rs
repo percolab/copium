@@ -42,10 +42,10 @@ pub unsafe fn init() -> i32 {
     unsafe {
         let s = std::ptr::addr_of_mut!(STATE);
 
-        (*s).sentinel = py::list::new(0);
-        if (*s).sentinel.is_null() {
+        let Some(sentinel) = py::list::new(0) else {
             return -1;
-        }
+        };
+        (*s).sentinel = sentinel.as_ptr();
 
         load_config_from_env()
     }
@@ -57,7 +57,12 @@ unsafe fn parse_ignored_errors_from_environment() -> *mut PyTupleObject {
     unsafe {
         let environment_value = match std::env::var("COPIUM_NO_MEMO_FALLBACK_WARNING") {
             Ok(value) if !value.is_empty() => value,
-            _ => return py::tuple::new(0),
+            _ => {
+                return match py::tuple::new(0) {
+                    Some(tuple) => tuple.as_ptr(),
+                    None => ptr::null_mut(),
+                };
+            }
         };
 
         let ignored_error_parts: Vec<&str> = environment_value
@@ -65,22 +70,20 @@ unsafe fn parse_ignored_errors_from_environment() -> *mut PyTupleObject {
             .filter(|part| !part.is_empty())
             .collect();
 
-        let tuple = py::tuple::new(ignored_error_parts.len() as isize);
-        if tuple.is_null() {
+        let Some(tuple) = py::tuple::new(ignored_error_parts.len() as isize) else {
             return ptr::null_mut();
-        }
+        };
 
         for (index, ignored_error_part) in ignored_error_parts.iter().enumerate() {
-            let item = py::unicode::from_str_and_size(ignored_error_part);
-            if item.is_null() {
+            let Some(item) = py::unicode::from_str_and_size(ignored_error_part) else {
                 tuple.decref();
                 return ptr::null_mut();
-            }
+            };
 
             tuple.steal_item_unchecked(index as isize, item);
         }
 
-        tuple
+        tuple.as_ptr()
     }
 }
 
@@ -96,10 +99,9 @@ pub unsafe fn update_suppress_warnings(new_tuple: *mut PyTupleObject) -> i32 {
         (*s).ignored_errors_joined = ptr::null_mut();
 
         if new_tuple.length() > 0 {
-            let separator = py::unicode::from_cstr(cstr!("::"));
-            if separator.is_null() {
+            let Some(separator) = py::unicode::from_cstr(cstr!("::")) else {
                 return -1;
-            }
+            };
 
             (*s).ignored_errors_joined = separator.join(new_tuple);
             separator.decref();

@@ -68,7 +68,12 @@ init_phase!(StrEntry, ObjEntry, CacheEntry);
 // ── Primitives ─────────────────────────────────────────────
 
 pub unsafe fn intern_str(string: &CStr) -> *mut PyObject {
-    unsafe { py::unicode::intern(string).cast() }
+    unsafe {
+        match py::unicode::intern(string) {
+            Some(pointer) => pointer.cast().as_ptr(),
+            None => ptr::null_mut(),
+        }
+    }
 }
 
 /// Resolve a dotted path like "decimal.Decimal" or "xml.etree.ElementTree.Element".
@@ -78,7 +83,12 @@ pub unsafe fn intern_str(string: &CStr) -> *mut PyObject {
 pub unsafe fn resolve_path(path: &str) -> *mut PyObject {
     let segments: Vec<&str> = path.split('.').collect();
     if segments.is_empty() {
-        unsafe { py::err::set_string(PyExc_ValueError, crate::cstr!("cache::resolve_path: empty path")) };
+        unsafe {
+            py::err::set_string(
+                PyExc_ValueError,
+                crate::cstr!("cache::resolve_path: empty path"),
+            )
+        };
         return ptr::null_mut();
     }
 
@@ -97,7 +107,7 @@ pub unsafe fn resolve_path(path: &str) -> *mut PyObject {
         };
 
         if !builtin_hit.is_null() {
-            cur = builtin_hit.newref();
+            cur = builtin_hit.newref().into_ptr();
         } else {
             py::err::clear();
             cur = py::module::import(first.as_c_str());
@@ -163,18 +173,16 @@ pub unsafe fn resolve_path_optional(path: &str) -> *mut PyObject {
 
 unsafe fn make_globals() -> *mut PyDictObject {
     unsafe {
-        let globals = py::dict::new();
-        if globals.is_null() {
+        let Some(globals) = py::dict::new() else {
             return ptr::null_mut();
-        }
+        };
         let builtins = py::eval::builtins();
-        if !builtins.is_null()
-            && globals.set_item_cstr(crate::cstr!("__builtins__"), builtins) < 0
+        if !builtins.is_null() && globals.set_item_cstr(crate::cstr!("__builtins__"), builtins) < 0
         {
             globals.decref();
             return ptr::null_mut();
         }
-        globals
+        globals.as_ptr()
     }
 }
 
@@ -344,15 +352,11 @@ macro_rules! py_type {
                     return -1;
                 }
                 if !$crate::py::PyObjectPtr::is_type(val) {
-                    $crate::py::err::set_string(
-                        $crate::py::PyExc_TypeError,
-                        unsafe {
-                            ::std::ffi::CStr::from_bytes_with_nul_unchecked(
-                                concat!("py_type!(\"", $path, "\"): resolved to non-type\0")
-                                    .as_bytes(),
-                            )
-                        },
-                    );
+                    $crate::py::err::set_string($crate::py::PyExc_TypeError, unsafe {
+                        ::std::ffi::CStr::from_bytes_with_nul_unchecked(
+                            concat!("py_type!(\"", $path, "\"): resolved to non-type\0").as_bytes(),
+                        )
+                    });
                     $crate::py::PyObjectPtr::decref(val);
                     return -1;
                 }

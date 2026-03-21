@@ -9,11 +9,10 @@ use crate::py_str;
 
 macro_rules! bail {
     ($e:expr) => {{
-        let p = $e;
-        if p.is_null() {
+        let Some(pointer) = $e else {
             return ptr::null_mut();
-        }
-        p
+        };
+        pointer
     }};
 }
 
@@ -80,7 +79,10 @@ pub(crate) unsafe fn call_reduce_method_preferring_ex(obj: *mut PyObject) -> *mu
         let mut reduce_ex: *mut PyObject = ptr::null_mut();
         let has = obj.get_optional_attr(py_str!("__reduce_ex__"), &mut reduce_ex);
         if has > 0 {
-            let four = py::long::from_i64(4);
+            let Some(four) = py::long::from_i64(4) else {
+                reduce_ex.decref();
+                return ptr::null_mut();
+            };
             let res = reduce_ex.call_one(four);
             four.decref();
             reduce_ex.decref();
@@ -277,14 +279,14 @@ unsafe fn reconstruct_newobj<M: Memo>(
         for argument_index in 1..argument_count {
             let argument = tuple.get_borrowed_unchecked(argument_index);
             let copied = deepcopy::deepcopy(argument, memo);
-            if copied.is_error() {
+            let Some(copied) = copied else {
                 arguments.decref();
                 return ptr::null_mut();
-            }
-            arguments.steal_item_unchecked(argument_index - 1, copied.into_raw());
+            };
+            arguments.steal_item_unchecked(argument_index - 1, copied);
         }
 
-        let instance = call_tp_new(class_pointer, arguments.cast(), ptr::null_mut());
+        let instance = call_tp_new(class_pointer, arguments.into_ptr(), ptr::null_mut());
         arguments.decref();
         instance
     }
@@ -341,11 +343,11 @@ unsafe fn reconstruct_newobj_ex<M: Memo>(
         }
 
         if !keyword_arguments_object.is_dict() {
-            coerced_kwargs = py::dict::new_presized(0);
-            if coerced_kwargs.is_null() {
+            let Some(new_dictionary) = py::dict::new_presized(0) else {
                 coerced_arguments.decref_nullable();
                 return ptr::null_mut();
-            }
+            };
+            coerced_kwargs = new_dictionary.into_ptr().cast();
             if coerced_kwargs.merge(keyword_arguments_object, true) < 0 {
                 let msg = py::unicode::from_format!(
                     crate::cstr!(
@@ -366,20 +368,20 @@ unsafe fn reconstruct_newobj_ex<M: Memo>(
 
         let copied_args = deepcopy::deepcopy(arguments_object, memo);
         coerced_arguments.decref_nullable();
-        if copied_args.is_error() {
+        let Some(copied_args) = copied_args else {
             coerced_kwargs.decref_nullable();
             return ptr::null_mut();
-        }
+        };
 
         let copied_kwargs = deepcopy::deepcopy(keyword_arguments_object, memo);
         coerced_kwargs.decref_nullable();
-        if copied_kwargs.is_error() {
-            copied_args.into_raw().decref();
+        let Some(copied_kwargs) = copied_kwargs else {
+            copied_args.decref();
             return ptr::null_mut();
-        }
+        };
 
-        let ca = copied_args.into_raw();
-        let ck = copied_kwargs.into_raw();
+        let ca = copied_args.into_ptr();
+        let ck = copied_kwargs.into_ptr();
         let instance = call_tp_new(class_pointer, ca, ck);
         ca.decref();
         ck.decref();
@@ -404,11 +406,11 @@ unsafe fn reconstruct_callable<M: Memo>(
         for argument_index in 0..argument_count {
             let argument = argument_tuple.get_borrowed_unchecked(argument_index);
             let copied = deepcopy::deepcopy(argument, memo);
-            if copied.is_error() {
+            let Some(copied) = copied else {
                 copied_args.decref();
                 return ptr::null_mut();
-            }
-            copied_args.steal_item_unchecked(argument_index, copied.into_raw());
+            };
+            copied_args.steal_item_unchecked(argument_index, copied);
         }
 
         let instance = callable.call_with(copied_args);
@@ -434,14 +436,13 @@ unsafe fn apply_setstate<M: Memo>(
         }
 
         let copied = deepcopy::deepcopy(state, memo);
-        if copied.is_error() {
+        let Some(copied) = copied else {
             setstate.decref();
             return -1;
-        }
+        };
 
-        let cs = copied.into_raw();
-        let result = setstate.call_one(cs);
-        cs.decref();
+        let result = setstate.call_one(copied);
+        copied.decref();
         setstate.decref();
 
         if result.is_null() {
@@ -463,10 +464,9 @@ unsafe fn apply_dict_state<M: Memo>(
         }
 
         let copied = deepcopy::deepcopy(dict_state, memo);
-        if copied.is_error() {
+        let Some(copied) = copied else {
             return -1;
-        }
-        let copied = copied.into_raw();
+        };
 
         if !copied.is_dict() {
             let instance_dict = instance.getattr(py_str!("__dict__"));
@@ -493,7 +493,7 @@ unsafe fn apply_dict_state<M: Memo>(
             return ret;
         }
 
-        let copied_dictionary = PyDictObject::cast_unchecked(copied);
+        let copied_dictionary = PyDictObject::cast_unchecked(copied.into_ptr());
         let instance_dict = instance.getattr(py_str!("__dict__"));
         if instance_dict.is_null() {
             copied.decref();
@@ -529,10 +529,9 @@ unsafe fn apply_slot_state<M: Memo>(
         }
 
         let copied = deepcopy::deepcopy(slotstate, memo);
-        if copied.is_error() {
+        let Some(copied) = copied else {
             return -1;
-        }
-        let copied = copied.into_raw();
+        };
 
         if !copied.is_dict() {
             let items_attr = copied.getattr_cstr(crate::cstr!("items"));
@@ -607,7 +606,7 @@ unsafe fn apply_slot_state<M: Memo>(
         let mut pos: Py_ssize_t = 0;
         let mut ret: c_int = 0;
 
-        let copied_dictionary = PyDictObject::cast_unchecked(copied);
+        let copied_dictionary = PyDictObject::cast_unchecked(copied.into_ptr());
 
         while copied_dictionary.dict_next(&mut pos, &mut key, &mut value) {
             if instance.set_attr(key, value) < 0 {
@@ -677,13 +676,12 @@ unsafe fn apply_listitems<M: Memo>(
             }
             let copied = deepcopy::deepcopy(item, memo);
             item.decref();
-            if copied.is_error() {
+            let Some(copied) = copied else {
                 ret = -1;
                 break;
-            }
-            let ci = copied.into_raw();
-            let result = append.call_one(ci);
-            ci.decref();
+            };
+            let result = append.call_one(copied);
+            copied.decref();
             if result.is_null() {
                 ret = -1;
                 break;
@@ -726,8 +724,8 @@ unsafe fn apply_dictitems<M: Memo>(
             if pair.is_tuple() {
                 let pair_tuple = PyTupleObject::cast_unchecked(pair);
                 if pair_tuple.length() == 2 {
-                    key = pair_tuple.get_borrowed_unchecked(0).newref();
-                    value = pair_tuple.get_borrowed_unchecked(1).newref();
+                    key = pair_tuple.get_borrowed_unchecked(0).newref().into_ptr();
+                    value = pair_tuple.get_borrowed_unchecked(1).newref().into_ptr();
                 } else {
                     let seq = pair.fast_sequence(crate::cstr!("cannot unpack non-sequence"));
                     if seq.is_null() {
@@ -755,8 +753,8 @@ unsafe fn apply_dictitems<M: Memo>(
                         ret = -1;
                         break;
                     }
-                    key = seq.fast_sequence_item_unchecked(0).newref();
-                    value = seq.fast_sequence_item_unchecked(1).newref();
+                    key = seq.fast_sequence_item_unchecked(0).newref().into_ptr();
+                    value = seq.fast_sequence_item_unchecked(1).newref().into_ptr();
                     seq.decref();
                 }
             } else {
@@ -786,29 +784,29 @@ unsafe fn apply_dictitems<M: Memo>(
                     ret = -1;
                     break;
                 }
-                key = seq.fast_sequence_item_unchecked(0).newref();
-                value = seq.fast_sequence_item_unchecked(1).newref();
+                key = seq.fast_sequence_item_unchecked(0).newref().into_ptr();
+                value = seq.fast_sequence_item_unchecked(1).newref().into_ptr();
                 seq.decref();
             }
             pair.decref();
 
             let key_copy = deepcopy::deepcopy(key, memo);
             key.decref();
-            if key_copy.is_error() {
+            let Some(key_copy) = key_copy else {
                 value.decref();
                 ret = -1;
                 break;
-            }
-            key = key_copy.into_raw();
+            };
+            key = key_copy.into_ptr();
 
             let val_copy = deepcopy::deepcopy(value, memo);
             value.decref();
-            if val_copy.is_error() {
+            let Some(val_copy) = val_copy else {
                 key.decref();
                 ret = -1;
                 break;
-            }
-            value = val_copy.into_raw();
+            };
+            value = val_copy.into_ptr();
 
             let status = instance.setitem(key, value);
             key.decref();
@@ -856,7 +854,7 @@ pub unsafe fn reconstruct<M: Memo>(
             }
             ReduceKind::String => {
                 reduce_result.decref();
-                return original.newref();
+                return original.newref().into_ptr();
             }
             ReduceKind::Tuple => {}
         }

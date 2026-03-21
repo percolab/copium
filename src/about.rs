@@ -121,11 +121,11 @@ pub unsafe fn create_module(parent: *mut PyObject) -> i32 {
         module.add_module_object(crate::cstr!("Author"), author_cls);
 
         if !author.is_null() {
-            let authors = py::tuple::new(1);
-            if authors.is_null() {
+            let Some(authors) = py::tuple::new(1) else {
+                author.decref();
                 module.decref();
                 return -1;
-            }
+            };
             authors.steal_item_unchecked(0, author);
             module.add_module_object(crate::cstr!("__authors__"), authors);
         }

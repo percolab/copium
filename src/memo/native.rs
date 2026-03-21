@@ -62,13 +62,12 @@ impl PyMemoObject {
     #[cold]
     pub unsafe fn to_dict(&self) -> *mut PyDictObject {
         unsafe {
-            let dict = py::dict::new_presized(0);
-            if dict.is_null() {
+            let Some(dict) = py::dict::new_presized(0) else {
                 return ptr::null_mut();
-            }
+            };
 
             if self.table.slots.is_null() {
-                return dict;
+                return dict.as_ptr();
             }
 
             for i in 0..self.table.size {
@@ -88,7 +87,7 @@ impl PyMemoObject {
                 }
             }
 
-            dict
+            dict.as_ptr()
         }
     }
 
@@ -155,14 +154,14 @@ impl Memo for PyMemoObject {
     }
 
     #[inline(always)]
-    unsafe fn memoize<T: PyTypeInfo>(
+    unsafe fn memoize<T: PyTypeInfo, C: IntoPyPtr>(
         &mut self,
         original: *mut T,
-        copy: *mut T,
+        copy: C,
         probe: &Self::Probe,
     ) -> i32 {
         let key = original as usize;
-        if unlikely(self.table.insert_h(key, copy.cast(), *probe) < 0) {
+        if unlikely(self.table.insert_h(key, copy.into_ptr().cast(), *probe) < 0) {
             return -1;
         }
         self.keepalive.append(original);

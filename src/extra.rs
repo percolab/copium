@@ -38,37 +38,38 @@ unsafe extern "C" fn py_replicate(
         }
 
         if n == 0 {
-            return py::list::new(0).cast();
+            let Some(empty_list) = py::list::new(0) else {
+                return ptr::null_mut();
+            };
+            return empty_list.into_ptr();
         }
 
         let type_pointer = obj.class();
         if type_pointer.is_atomic_immutable() {
-            let out = py::list::new(n as Py_ssize_t);
-            if out.is_null() {
+            let Some(out) = py::list::new(n as Py_ssize_t) else {
                 return ptr::null_mut();
-            }
+            };
             for i in 0..n as Py_ssize_t {
                 out.steal_item_unchecked(i, obj.newref());
             }
-            return out.cast();
+            return out.into_ptr();
         }
 
-        let out = py::list::new(n as Py_ssize_t);
-        if out.is_null() {
+        let Some(out) = py::list::new(n as Py_ssize_t) else {
             return ptr::null_mut();
-        }
+        };
 
         for i in 0..n as Py_ssize_t {
             let memo = crate::memo::pymemo_alloc();
             let copy = deepcopy::deepcopy(obj, &mut *memo);
             (*memo).reset();
-            if copy.is_error() {
+            let Some(copy) = copy else {
                 out.decref();
                 return ptr::null_mut();
-            }
-            out.steal_item_unchecked(i, copy.into_raw());
+            };
+            out.steal_item_unchecked(i, copy);
         }
-        out.cast()
+        out.into_ptr()
     }
 }
 
@@ -114,10 +115,9 @@ unsafe extern "C" fn py_repeatcall(
             return ptr::null_mut();
         }
 
-        let out = py::list::new(n as Py_ssize_t);
-        if out.is_null() {
+        let Some(out) = py::list::new(n as Py_ssize_t) else {
             return ptr::null_mut();
-        }
+        };
 
         for i in 0..n as Py_ssize_t {
             let item = func.call();
@@ -127,7 +127,7 @@ unsafe extern "C" fn py_repeatcall(
             }
             out.steal_item_unchecked(i, item);
         }
-        out.cast()
+        out.into_ptr()
     }
 }
 

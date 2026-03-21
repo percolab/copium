@@ -43,6 +43,8 @@ unsafe impl PyBufPtr for NonNull<PyByteArrayObject> {
 }
 
 #[inline(always)]
-pub unsafe fn new(length: Py_ssize_t) -> *mut PyByteArrayObject {
-    pyo3_ffi::PyByteArray_FromStringAndSize(std::ptr::null(), length) as *mut PyByteArrayObject
+pub unsafe fn new(length: Py_ssize_t) -> super::PyResult<PyByteArrayObject> {
+    NonNull::new(
+        pyo3_ffi::PyByteArray_FromStringAndSize(std::ptr::null(), length) as *mut PyByteArrayObject,
+    )
 }

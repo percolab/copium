@@ -9,7 +9,7 @@ pub unsafe trait PyUnicodePtr {
     unsafe fn as_utf8<'a>(self) -> &'a CStr;
     unsafe fn byte_length(self) -> Py_ssize_t;
     unsafe fn compare_ascii(self, string: &CStr) -> i32;
-    unsafe fn join<Sequence: PyTypeInfo>(self, sequence: *mut Sequence) -> *mut PyUnicodeObject;
+    unsafe fn join<Sequence: IntoPyPtr>(self, sequence: Sequence) -> *mut PyUnicodeObject;
     unsafe fn tailmatch<S: PyTypeInfo>(
         self,
         substring: *mut S,
@@ -36,8 +36,8 @@ unsafe impl<T: PyTypeInfo> PyUnicodePtr for *mut T {
     }
 
     #[inline(always)]
-    unsafe fn join<Sequence: PyTypeInfo>(self, sequence: *mut Sequence) -> *mut PyUnicodeObject {
-        pyo3_ffi::PyUnicode_Join(self.into_ptr(), sequence as *mut PyObject) as *mut PyUnicodeObject
+    unsafe fn join<Sequence: IntoPyPtr>(self, sequence: Sequence) -> *mut PyUnicodeObject {
+        pyo3_ffi::PyUnicode_Join(self.into_ptr(), sequence.into_ptr()) as *mut PyUnicodeObject
     }
 
     #[inline(always)]
@@ -75,8 +75,8 @@ unsafe impl PyUnicodePtr for NonNull<PyUnicodeObject> {
     }
 
     #[inline(always)]
-    unsafe fn join<Sequence: PyTypeInfo>(self, sequence: *mut Sequence) -> *mut PyUnicodeObject {
-        pyo3_ffi::PyUnicode_Join(self.into_ptr(), sequence as *mut PyObject) as *mut PyUnicodeObject
+    unsafe fn join<Sequence: IntoPyPtr>(self, sequence: Sequence) -> *mut PyUnicodeObject {
+        pyo3_ffi::PyUnicode_Join(self.into_ptr(), sequence.into_ptr()) as *mut PyUnicodeObject
     }
 
     #[inline(always)]
@@ -98,14 +98,16 @@ unsafe impl PyUnicodePtr for NonNull<PyUnicodeObject> {
 }
 
 #[inline(always)]
-pub unsafe fn from_cstr(value: &CStr) -> *mut PyUnicodeObject {
-    pyo3_ffi::PyUnicode_FromString(value.as_ptr()) as *mut PyUnicodeObject
+pub unsafe fn from_cstr(value: &CStr) -> super::PyResult<PyUnicodeObject> {
+    NonNull::new(pyo3_ffi::PyUnicode_FromString(value.as_ptr()) as *mut PyUnicodeObject)
 }
 
 #[inline(always)]
-pub unsafe fn from_str_and_size(value: &str) -> *mut PyUnicodeObject {
-    pyo3_ffi::PyUnicode_FromStringAndSize(value.as_ptr().cast(), value.len() as Py_ssize_t)
-        as *mut PyUnicodeObject
+pub unsafe fn from_str_and_size(value: &str) -> super::PyResult<PyUnicodeObject> {
+    NonNull::new(
+        pyo3_ffi::PyUnicode_FromStringAndSize(value.as_ptr().cast(), value.len() as Py_ssize_t)
+            as *mut PyUnicodeObject,
+    )
 }
 
 macro_rules! from_format {
@@ -123,6 +125,6 @@ macro_rules! from_format {
 pub(crate) use from_format;
 
 #[inline(always)]
-pub unsafe fn intern(value: &CStr) -> *mut PyUnicodeObject {
-    pyo3_ffi::PyUnicode_InternFromString(value.as_ptr()) as *mut PyUnicodeObject
+pub unsafe fn intern(value: &CStr) -> super::PyResult<PyUnicodeObject> {
+    NonNull::new(pyo3_ffi::PyUnicode_InternFromString(value.as_ptr()) as *mut PyUnicodeObject)
 }

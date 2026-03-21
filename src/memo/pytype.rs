@@ -42,7 +42,7 @@ unsafe fn keepalive_list_new(owner: *mut PyMemoObject) -> *mut PyObject {
 pub(super) unsafe fn memo_keepalive_proxy(self_: *mut PyMemoObject) -> *mut PyObject {
     unsafe {
         if !(*self_).dict_proxy.is_null() {
-            return (*self_).dict_proxy.newref();
+            return (*self_).dict_proxy.newref().into_ptr();
         }
 
         let proxy = keepalive_list_new(self_);
@@ -51,7 +51,7 @@ pub(super) unsafe fn memo_keepalive_proxy(self_: *mut PyMemoObject) -> *mut PyOb
         }
 
         (*self_).dict_proxy = proxy;
-        proxy.newref()
+        proxy.newref().into_ptr()
     }
 }
 
@@ -118,7 +118,7 @@ unsafe extern "C" fn keepalive_list_getitem(
             return ptr::null_mut();
         }
 
-        items[i as usize].newref()
+        items[i as usize].newref().into_ptr()
     }
 }
 
@@ -132,10 +132,9 @@ unsafe extern "C" fn keepalive_list_iter(obj: *mut PyObject) -> *mut PyObject {
 
         let items = &(*(*self_).owner).keepalive.items;
         let n = items.len() as Py_ssize_t;
-        let list = py::list::new(n);
-        if list.is_null() {
+        let Some(list) = py::list::new(n) else {
             return ptr::null_mut();
-        }
+        };
 
         for (i, &item) in items.iter().enumerate() {
             item.incref();
@@ -176,7 +175,7 @@ unsafe extern "C" fn keepalive_list_append(
             return ptr::null_mut();
         }
         (*(*self_).owner).keepalive.append(arg);
-        py::NoneObject.newref()
+        py::NoneObject.newref().into_ptr()
     }
 }
 
@@ -191,7 +190,7 @@ unsafe extern "C" fn keepalive_list_clear_py(
             return ptr::null_mut();
         }
         (*(*self_).owner).keepalive.clear();
-        py::NoneObject.newref()
+        py::NoneObject.newref().into_ptr()
     }
 }
 
@@ -388,10 +387,9 @@ unsafe extern "C" fn memo_iter(obj: *mut PyObject) -> *mut PyObject {
         let self_ = obj as *mut PyMemoObject;
         let table = &(*self_).table;
 
-        let list = py::list::new(0);
-        if list.is_null() {
+        let Some(list) = py::list::new(0) else {
             return ptr::null_mut();
-        }
+        };
 
         if !table.slots.is_null() {
             for i in 0..table.size {
@@ -467,7 +465,7 @@ unsafe extern "C" fn memo_mp_subscript(obj: *mut PyObject, pykey: *mut PyObject)
             return ptr::null_mut();
         }
 
-        found.newref()
+        found.newref().into_ptr()
     }
 }
 
@@ -581,7 +579,7 @@ unsafe extern "C" fn memo_py_clear(obj: *mut PyObject, _: *mut PyObject) -> *mut
             (*self_).dict_proxy.decref();
             (*self_).dict_proxy = ptr::null_mut();
         }
-        py::NoneObject.newref()
+        py::NoneObject.newref().into_ptr()
     }
 }
 
@@ -611,14 +609,14 @@ unsafe extern "C" fn memo_py_get(
 
         let found = (*self_).table.lookup_h(key, hash_pointer(key));
         if !found.is_null() {
-            return found.newref();
+            return found.newref().into_ptr();
         }
 
         if nargs == 2 {
-            return (*args.add(1)).newref();
+            return (*args.add(1)).newref().into_ptr();
         }
 
-        py::NoneObject.newref()
+        py::NoneObject.newref().into_ptr()
     }
 }
 
@@ -640,10 +638,9 @@ unsafe extern "C" fn memo_py_values(obj: *mut PyObject, _: *mut PyObject) -> *mu
             n += 1;
         }
 
-        let list = py::list::new(n);
-        if list.is_null() {
+        let Some(list) = py::list::new(n) else {
             return ptr::null_mut();
-        }
+        };
 
         let mut idx: Py_ssize_t = 0;
         if !(*self_).table.slots.is_null() {
@@ -666,7 +663,7 @@ unsafe extern "C" fn memo_py_values(obj: *mut PyObject, _: *mut PyObject) -> *mu
             list.steal_item_unchecked(idx, proxy);
         }
 
-        list.cast()
+        list.cast().as_ptr()
     }
 }
 
@@ -678,10 +675,9 @@ unsafe extern "C" fn memo_py_keys(obj: *mut PyObject, _: *mut PyObject) -> *mut 
             n += 1;
         }
 
-        let list = py::list::new(n);
-        if list.is_null() {
+        let Some(list) = py::list::new(n) else {
             return ptr::null_mut();
-        }
+        };
 
         let mut idx: Py_ssize_t = 0;
         if !(*self_).table.slots.is_null() {
@@ -708,7 +704,7 @@ unsafe extern "C" fn memo_py_keys(obj: *mut PyObject, _: *mut PyObject) -> *mut 
             list.steal_item_unchecked(idx, py_key);
         }
 
-        list.cast()
+        list.cast().as_ptr()
     }
 }
 
@@ -720,10 +716,9 @@ unsafe extern "C" fn memo_py_items(obj: *mut PyObject, _: *mut PyObject) -> *mut
             n += 1;
         }
 
-        let list = py::list::new(n);
-        if list.is_null() {
+        let Some(list) = py::list::new(n) else {
             return ptr::null_mut();
-        }
+        };
 
         let mut idx: Py_ssize_t = 0;
         if !(*self_).table.slots.is_null() {
@@ -735,12 +730,11 @@ unsafe extern "C" fn memo_py_items(obj: *mut PyObject, _: *mut PyObject) -> *mut
                         list.decref();
                         return ptr::null_mut();
                     }
-                    let pair = py::tuple::new(2);
-                    if pair.is_null() {
+                    let Some(pair) = py::tuple::new(2) else {
                         py_key.decref();
                         list.decref();
                         return ptr::null_mut();
-                    }
+                    };
                     pair.steal_item_unchecked(0, py_key);
                     entry.value.incref();
                     pair.steal_item_unchecked(1, entry.value);
@@ -762,19 +756,18 @@ unsafe extern "C" fn memo_py_items(obj: *mut PyObject, _: *mut PyObject) -> *mut
                 list.decref();
                 return ptr::null_mut();
             }
-            let pair = py::tuple::new(2);
-            if pair.is_null() {
+            let Some(pair) = py::tuple::new(2) else {
                 py_key.decref();
                 proxy.decref();
                 list.decref();
                 return ptr::null_mut();
-            }
+            };
             pair.steal_item_unchecked(0, py_key);
             pair.steal_item_unchecked(1, proxy);
             list.steal_item_unchecked(idx, pair);
         }
 
-        list.cast()
+        list.cast().as_ptr()
     }
 }
 
@@ -811,7 +804,7 @@ unsafe extern "C" fn memo_py_setdefault(
 
         let found = (*self_).table.lookup_h(key, hash_pointer(key));
         if !found.is_null() {
-            return found.newref();
+            return found.newref().into_ptr();
         }
 
         let default_value = if nargs == 2 {
@@ -823,7 +816,7 @@ unsafe extern "C" fn memo_py_setdefault(
             return ptr::null_mut();
         }
 
-        default_value.newref()
+        default_value.newref().into_ptr()
     }
 }
 

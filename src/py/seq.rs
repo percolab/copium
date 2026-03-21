@@ -29,7 +29,7 @@ pub unsafe trait PySeqPtr: Sized {
         if unlikely(!is_valid_index(index, self.length())) {
             return ptr::null_mut();
         }
-        self.get_borrowed_unchecked(index).newref()
+        self.get_borrowed_unchecked(index).newref().into_ptr()
     }
 }
 

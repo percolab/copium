@@ -33,10 +33,9 @@ unsafe impl PyBoundMethodPtr for NonNull<ffi::PyMethodObject> {
 }
 
 #[inline(always)]
-pub unsafe fn new<F: PyTypeInfo, S: PyTypeInfo>(
-    function: *mut F,
-    self_object: *mut S,
-) -> *mut ffi::PyMethodObject {
-    ffi::PyMethod_New(function as *mut PyObject, self_object as *mut PyObject)
-        as *mut ffi::PyMethodObject
+pub unsafe fn new<F: IntoPyPtr, S: IntoPyPtr>(
+    function: F,
+    self_object: S,
+) -> super::PyResult<ffi::PyMethodObject> {
+    NonNull::new(ffi::PyMethod_New(function.into_ptr(), self_object.into_ptr()) as *mut ffi::PyMethodObject)
 }

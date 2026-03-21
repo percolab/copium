@@ -45,6 +45,6 @@ unsafe impl PyMutSeqPtr for NonNull<PyListObject> {
 }
 
 #[inline(always)]
-pub unsafe fn new(length: Py_ssize_t) -> *mut PyListObject {
-    pyo3_ffi::PyList_New(length) as *mut PyListObject
+pub unsafe fn new(length: Py_ssize_t) -> super::PyResult<PyListObject> {
+    NonNull::new(pyo3_ffi::PyList_New(length) as *mut PyListObject)
 }
