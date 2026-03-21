@@ -108,28 +108,14 @@ unsafe fn is_postmemo_atomic<M: Memo>(cls: *mut PyTypeObject) -> bool {
     }
 }
 
-#[inline(always)]
-pub unsafe fn deepcopy<R: PyRef, M: Memo>(object: R, memo: &mut M) -> PyResult {
+#[inline(never)]
+unsafe fn deepcopy_dispatch<M: Memo>(
+    object_pointer: *mut PyObject,
+    object_class: *mut PyTypeObject,
+    memo: &mut M,
+    probe: M::Probe,
+) -> PyResult {
     unsafe {
-        let object_pointer = object.as_ptr();
-        let object_class = object_pointer.class();
-
-        if likely(is_prememo_atomic::<M>(object_class)) {
-            return Some(object.into_atomic_return());
-        }
-
-        let (probe, found) = memo.recall(object_pointer);
-        if !found.is_null() {
-            object.release();
-            return Some(NonNull::new_unchecked(found));
-        }
-        if M::RECALL_CAN_ERROR && unlikely(!py::err::occurred().is_null()) {
-            object.release();
-            return None;
-        }
-
-        object.release();
-
         if let Some(tuple_object) = PyTupleObject::cast_exact(object_pointer, object_class) {
             return protect_stack!(tuple_object.deepcopy(memo, probe));
         }
@@ -147,11 +133,13 @@ pub unsafe fn deepcopy<R: PyRef, M: Memo>(object: R, memo: &mut M) -> PyResult {
             return Some(object_pointer.newref());
         }
 
-        if let Some(frozenset_object) = PyFrozensetObject::cast_exact(object_pointer, object_class)
+        if let Some(frozenset_object) =
+            PyFrozensetObject::cast_exact(object_pointer, object_class)
         {
             return protect_stack!(frozenset_object.deepcopy(memo, probe));
         }
-        if let Some(byte_array_object) = PyByteArrayObject::cast_exact(object_pointer, object_class)
+        if let Some(byte_array_object) =
+            PyByteArrayObject::cast_exact(object_pointer, object_class)
         {
             return byte_array_object.deepcopy(memo, probe);
         }
@@ -160,6 +148,41 @@ pub unsafe fn deepcopy<R: PyRef, M: Memo>(object: R, memo: &mut M) -> PyResult {
         }
 
         object_pointer.deepcopy(memo, probe)
+    }
+}
+
+#[inline(always)]
+unsafe fn deepcopy_recall<M: Memo>(
+    object_pointer: *mut PyObject,
+    object_class: *mut PyTypeObject,
+    memo: &mut M,
+) -> PyResult {
+    unsafe {
+        let (probe, found) = memo.recall(object_pointer);
+        if !found.is_null() {
+            return Some(NonNull::new_unchecked(found));
+        }
+        if M::RECALL_CAN_ERROR && unlikely(!py::err::occurred().is_null()) {
+            return None;
+        }
+
+        deepcopy_dispatch(object_pointer, object_class, memo, probe)
+    }
+}
+
+#[inline(always)]
+pub unsafe fn deepcopy<R: PyRef, M: Memo>(object: R, memo: &mut M) -> PyResult {
+    unsafe {
+        let object_pointer = object.as_ptr();
+        let object_class = object_pointer.class();
+
+        if likely(is_prememo_atomic::<M>(object_class)) {
+            return Some(object.into_atomic_return());
+        }
+
+        let result = deepcopy_recall(object_pointer, object_class, memo);
+        object.release();
+        result
     }
 }
 
