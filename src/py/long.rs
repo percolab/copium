@@ -1,7 +1,8 @@
 use pyo3_ffi::*;
 use std::ffi::c_void;
+use std::ptr::NonNull;
 
-use super::PyTypeInfo;
+use super::{IntoPyPtr, PyTypeInfo};
 
 pub unsafe trait PyLongPtr {
     unsafe fn as_i64(self) -> i64;
@@ -11,12 +12,24 @@ pub unsafe trait PyLongPtr {
 unsafe impl<T: PyTypeInfo> PyLongPtr for *mut T {
     #[inline(always)]
     unsafe fn as_i64(self) -> i64 {
-        pyo3_ffi::PyLong_AsLong(self as *mut PyObject) as i64
+        pyo3_ffi::PyLong_AsLong(self.into_ptr()) as i64
     }
 
     #[inline(always)]
     unsafe fn as_void_ptr(self) -> *mut c_void {
-        pyo3_ffi::PyLong_AsVoidPtr(self as *mut PyObject)
+        pyo3_ffi::PyLong_AsVoidPtr(self.into_ptr())
+    }
+}
+
+unsafe impl PyLongPtr for NonNull<PyLongObject> {
+    #[inline(always)]
+    unsafe fn as_i64(self) -> i64 {
+        pyo3_ffi::PyLong_AsLong(self.into_ptr()) as i64
+    }
+
+    #[inline(always)]
+    unsafe fn as_void_ptr(self) -> *mut c_void {
+        pyo3_ffi::PyLong_AsVoidPtr(self.into_ptr())
     }
 }
 

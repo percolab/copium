@@ -1,8 +1,9 @@
 use pyo3_ffi::*;
 use std::ffi::CStr;
 use std::os::raw::c_int;
+use std::ptr::NonNull;
 
-use super::{ffi, PyTypeInfo};
+use super::{ffi, IntoPyPtr, PyTypeInfo};
 
 #[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
 pub type PyDictWatchCallback = Option<
@@ -21,13 +22,16 @@ pub unsafe trait PyMapPtr: Sized {
         self.size()
     }
 
-    unsafe fn set_item<K: PyTypeInfo, V: PyTypeInfo>(self, key: *mut K, value: *mut V) -> c_int;
-    unsafe fn steal_item<K: PyTypeInfo, V: PyTypeInfo>(self, key: *mut K, value: *mut V)
-        -> c_int;
-    unsafe fn get_item<K: PyTypeInfo>(self, key: *mut K) -> *mut PyObject;
+    unsafe fn set_item<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> c_int;
+    unsafe fn set_item_steal_two<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> c_int;
+    #[inline(always)]
+    unsafe fn steal_item<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> c_int {
+        self.set_item_steal_two(key, value)
+    }
+    unsafe fn get_item<K: IntoPyPtr>(self, key: K) -> *mut PyObject;
     unsafe fn borrow_item_cstr(self, key: &CStr) -> *mut PyObject;
     unsafe fn dict_copy(self) -> *mut PyDictObject;
-    unsafe fn merge<T: PyTypeInfo>(self, other: *mut T, override_existing: bool) -> c_int;
+    unsafe fn merge<T: IntoPyPtr>(self, other: T, override_existing: bool) -> c_int;
     unsafe fn dict_next(
         self,
         position: &mut Py_ssize_t,
@@ -42,51 +46,39 @@ pub unsafe trait PyMapPtr: Sized {
 unsafe impl PyMapPtr for *mut PyDictObject {
     #[inline(always)]
     unsafe fn size(self) -> Py_ssize_t {
-        pyo3_ffi::PyDict_Size(self as *mut PyObject)
+        pyo3_ffi::PyDict_Size(self.into_ptr())
     }
 
     #[inline(always)]
-    unsafe fn set_item<K: PyTypeInfo, V: PyTypeInfo>(self, key: *mut K, value: *mut V) -> c_int {
-        pyo3_ffi::PyDict_SetItem(
-            self as *mut PyObject,
-            key as *mut PyObject,
-            value as *mut PyObject,
-        )
+    unsafe fn set_item<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> c_int {
+        pyo3_ffi::PyDict_SetItem(self.into_ptr(), key.into_ptr(), value.into_ptr())
     }
 
     #[inline(always)]
-    unsafe fn steal_item<K: PyTypeInfo, V: PyTypeInfo>(
-        self,
-        key: *mut K,
-        value: *mut V,
-    ) -> c_int {
-        ffi::_PyDict_SetItem_Take2(
-            self as *mut PyObject,
-            key as *mut PyObject,
-            value as *mut PyObject,
-        )
+    unsafe fn set_item_steal_two<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> c_int {
+        ffi::_PyDict_SetItem_Take2(self.into_ptr(), key.into_ptr(), value.into_ptr())
     }
 
     #[inline(always)]
-    unsafe fn get_item<K: PyTypeInfo>(self, key: *mut K) -> *mut PyObject {
-        pyo3_ffi::PyDict_GetItemWithError(self as *mut PyObject, key as *mut PyObject)
+    unsafe fn get_item<K: IntoPyPtr>(self, key: K) -> *mut PyObject {
+        pyo3_ffi::PyDict_GetItemWithError(self.into_ptr(), key.into_ptr())
     }
 
     #[inline(always)]
     unsafe fn borrow_item_cstr(self, key: &CStr) -> *mut PyObject {
-        pyo3_ffi::PyDict_GetItemString(self as *mut PyObject, key.as_ptr())
+        pyo3_ffi::PyDict_GetItemString(self.into_ptr(), key.as_ptr())
     }
 
     #[inline(always)]
     unsafe fn dict_copy(self) -> *mut PyDictObject {
-        pyo3_ffi::PyDict_Copy(self as *mut PyObject) as *mut PyDictObject
+        pyo3_ffi::PyDict_Copy(self.into_ptr()) as *mut PyDictObject
     }
 
     #[inline(always)]
-    unsafe fn merge<T: PyTypeInfo>(self, other: *mut T, override_existing: bool) -> c_int {
+    unsafe fn merge<T: IntoPyPtr>(self, other: T, override_existing: bool) -> c_int {
         pyo3_ffi::PyDict_Merge(
-            self as *mut PyObject,
-            other as *mut PyObject,
+            self.into_ptr(),
+            other.into_ptr(),
             override_existing as c_int,
         )
     }
@@ -98,22 +90,18 @@ unsafe impl PyMapPtr for *mut PyDictObject {
         key: &mut *mut PyObject,
         value: &mut *mut PyObject,
     ) -> bool {
-        pyo3_ffi::PyDict_Next(self as *mut PyObject, position, key, value) != 0
+        pyo3_ffi::PyDict_Next(self.into_ptr(), position, key, value) != 0
     }
 
     #[inline(always)]
     unsafe fn set_item_cstr<V: PyTypeInfo>(self, key: &CStr, value: *mut V) -> c_int {
-        pyo3_ffi::PyDict_SetItemString(
-            self as *mut PyObject,
-            key.as_ptr(),
-            value as *mut PyObject,
-        )
+        pyo3_ffi::PyDict_SetItemString(self.into_ptr(), key.as_ptr(), value as *mut PyObject)
     }
 
     #[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
     #[inline(always)]
     unsafe fn watch(self, watcher_id: i32) -> c_int {
-        ffi::PyDict_Watch(watcher_id, self as *mut PyObject)
+        ffi::PyDict_Watch(watcher_id, self.into_ptr())
     }
 
     #[cfg(not(all(Py_3_14, not(Py_GIL_DISABLED))))]
@@ -127,7 +115,91 @@ unsafe impl PyMapPtr for *mut PyDictObject {
     #[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
     #[inline(always)]
     unsafe fn unwatch(self, watcher_id: i32) -> c_int {
-        ffi::PyDict_Unwatch(watcher_id, self as *mut PyObject)
+        ffi::PyDict_Unwatch(watcher_id, self.into_ptr())
+    }
+
+    #[cfg(not(all(Py_3_14, not(Py_GIL_DISABLED))))]
+    #[inline(always)]
+    unsafe fn unwatch(self, watcher_id: i32) -> c_int {
+        let _ = self;
+        let _ = watcher_id;
+        -1
+    }
+}
+
+unsafe impl PyMapPtr for NonNull<PyDictObject> {
+    #[inline(always)]
+    unsafe fn size(self) -> Py_ssize_t {
+        pyo3_ffi::PyDict_Size(self.into_ptr())
+    }
+
+    #[inline(always)]
+    unsafe fn set_item<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> c_int {
+        pyo3_ffi::PyDict_SetItem(self.into_ptr(), key.into_ptr(), value.into_ptr())
+    }
+
+    #[inline(always)]
+    unsafe fn set_item_steal_two<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> c_int {
+        ffi::_PyDict_SetItem_Take2(self.into_ptr(), key.into_ptr(), value.into_ptr())
+    }
+
+    #[inline(always)]
+    unsafe fn get_item<K: IntoPyPtr>(self, key: K) -> *mut PyObject {
+        pyo3_ffi::PyDict_GetItemWithError(self.into_ptr(), key.into_ptr())
+    }
+
+    #[inline(always)]
+    unsafe fn borrow_item_cstr(self, key: &CStr) -> *mut PyObject {
+        pyo3_ffi::PyDict_GetItemString(self.into_ptr(), key.as_ptr())
+    }
+
+    #[inline(always)]
+    unsafe fn dict_copy(self) -> *mut PyDictObject {
+        pyo3_ffi::PyDict_Copy(self.into_ptr()) as *mut PyDictObject
+    }
+
+    #[inline(always)]
+    unsafe fn merge<T: IntoPyPtr>(self, other: T, override_existing: bool) -> c_int {
+        pyo3_ffi::PyDict_Merge(
+            self.into_ptr(),
+            other.into_ptr(),
+            override_existing as c_int,
+        )
+    }
+
+    #[inline(always)]
+    unsafe fn dict_next(
+        self,
+        position: &mut Py_ssize_t,
+        key: &mut *mut PyObject,
+        value: &mut *mut PyObject,
+    ) -> bool {
+        pyo3_ffi::PyDict_Next(self.into_ptr(), position, key, value) != 0
+    }
+
+    #[inline(always)]
+    unsafe fn set_item_cstr<V: PyTypeInfo>(self, key: &CStr, value: *mut V) -> c_int {
+        pyo3_ffi::PyDict_SetItemString(self.into_ptr(), key.as_ptr(), value as *mut PyObject)
+    }
+
+    #[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
+    #[inline(always)]
+    unsafe fn watch(self, watcher_id: i32) -> c_int {
+        ffi::PyDict_Watch(watcher_id, self.into_ptr())
+    }
+
+    #[cfg(not(all(Py_3_14, not(Py_GIL_DISABLED))))]
+    #[inline(always)]
+    unsafe fn watch(self, watcher_id: i32) -> c_int {
+        let _ = self;
+        let _ = watcher_id;
+        -1
+    }
+
+    #[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
+    #[inline(always)]
+    unsafe fn unwatch(self, watcher_id: i32) -> c_int {
+        ffi::PyDict_Unwatch(watcher_id, self.into_ptr())
     }
 
     #[cfg(not(all(Py_3_14, not(Py_GIL_DISABLED))))]

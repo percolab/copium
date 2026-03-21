@@ -1,8 +1,9 @@
 use pyo3_ffi::*;
 use std::ffi::CStr;
 use std::os::raw::c_int;
+use std::ptr::NonNull;
 
-use super::PyTypeInfo;
+use super::{IntoPyPtr, PyTypeInfo};
 
 pub unsafe trait PyUnicodePtr {
     unsafe fn as_utf8<'a>(self) -> &'a CStr;
@@ -21,23 +22,22 @@ pub unsafe trait PyUnicodePtr {
 unsafe impl<T: PyTypeInfo> PyUnicodePtr for *mut T {
     #[inline(always)]
     unsafe fn as_utf8<'a>(self) -> &'a CStr {
-        CStr::from_ptr(pyo3_ffi::PyUnicode_AsUTF8(self as *mut PyObject))
+        CStr::from_ptr(pyo3_ffi::PyUnicode_AsUTF8(self.into_ptr()))
     }
 
     #[inline(always)]
     unsafe fn byte_length(self) -> Py_ssize_t {
-        pyo3_ffi::PyUnicode_GET_LENGTH(self as *mut PyObject)
+        pyo3_ffi::PyUnicode_GET_LENGTH(self.into_ptr())
     }
 
     #[inline(always)]
     unsafe fn compare_ascii(self, string: &CStr) -> i32 {
-        pyo3_ffi::PyUnicode_CompareWithASCIIString(self as *mut PyObject, string.as_ptr())
+        pyo3_ffi::PyUnicode_CompareWithASCIIString(self.into_ptr(), string.as_ptr())
     }
 
     #[inline(always)]
     unsafe fn join<Sequence: PyTypeInfo>(self, sequence: *mut Sequence) -> *mut PyUnicodeObject {
-        pyo3_ffi::PyUnicode_Join(self as *mut PyObject, sequence as *mut PyObject)
-            as *mut PyUnicodeObject
+        pyo3_ffi::PyUnicode_Join(self.into_ptr(), sequence as *mut PyObject) as *mut PyUnicodeObject
     }
 
     #[inline(always)]
@@ -49,7 +49,46 @@ unsafe impl<T: PyTypeInfo> PyUnicodePtr for *mut T {
         direction: i32,
     ) -> bool {
         pyo3_ffi::PyUnicode_Tailmatch(
-            self as *mut PyObject,
+            self.into_ptr(),
+            substring as *mut PyObject,
+            start,
+            end,
+            direction as c_int,
+        ) != 0
+    }
+}
+
+unsafe impl PyUnicodePtr for NonNull<PyUnicodeObject> {
+    #[inline(always)]
+    unsafe fn as_utf8<'a>(self) -> &'a CStr {
+        CStr::from_ptr(pyo3_ffi::PyUnicode_AsUTF8(self.into_ptr()))
+    }
+
+    #[inline(always)]
+    unsafe fn byte_length(self) -> Py_ssize_t {
+        pyo3_ffi::PyUnicode_GET_LENGTH(self.into_ptr())
+    }
+
+    #[inline(always)]
+    unsafe fn compare_ascii(self, string: &CStr) -> i32 {
+        pyo3_ffi::PyUnicode_CompareWithASCIIString(self.into_ptr(), string.as_ptr())
+    }
+
+    #[inline(always)]
+    unsafe fn join<Sequence: PyTypeInfo>(self, sequence: *mut Sequence) -> *mut PyUnicodeObject {
+        pyo3_ffi::PyUnicode_Join(self.into_ptr(), sequence as *mut PyObject) as *mut PyUnicodeObject
+    }
+
+    #[inline(always)]
+    unsafe fn tailmatch<S: PyTypeInfo>(
+        self,
+        substring: *mut S,
+        start: Py_ssize_t,
+        end: Py_ssize_t,
+        direction: i32,
+    ) -> bool {
+        pyo3_ffi::PyUnicode_Tailmatch(
+            self.into_ptr(),
             substring as *mut PyObject,
             start,
             end,

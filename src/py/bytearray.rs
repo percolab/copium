@@ -1,4 +1,7 @@
 use pyo3_ffi::*;
+use std::ptr::NonNull;
+
+use super::IntoPyPtr;
 
 pub unsafe trait PyBufPtr: Sized {
     unsafe fn length(self) -> Py_ssize_t;
@@ -18,12 +21,24 @@ pub unsafe trait PyBufPtr: Sized {
 unsafe impl PyBufPtr for *mut PyByteArrayObject {
     #[inline(always)]
     unsafe fn length(self) -> Py_ssize_t {
-        pyo3_ffi::PyByteArray_Size(self as *mut PyObject)
+        pyo3_ffi::PyByteArray_Size(self.into_ptr())
     }
 
     #[inline(always)]
     unsafe fn as_mut_ptr(self) -> *mut u8 {
-        pyo3_ffi::PyByteArray_AsString(self as *mut PyObject) as *mut u8
+        pyo3_ffi::PyByteArray_AsString(self.into_ptr()) as *mut u8
+    }
+}
+
+unsafe impl PyBufPtr for NonNull<PyByteArrayObject> {
+    #[inline(always)]
+    unsafe fn length(self) -> Py_ssize_t {
+        pyo3_ffi::PyByteArray_Size(self.into_ptr())
+    }
+
+    #[inline(always)]
+    unsafe fn as_mut_ptr(self) -> *mut u8 {
+        pyo3_ffi::PyByteArray_AsString(self.into_ptr()) as *mut u8
     }
 }
 

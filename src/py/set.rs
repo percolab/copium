@@ -1,8 +1,8 @@
 use pyo3_ffi::*;
 use std::os::raw::c_int;
-use std::ptr;
+use std::ptr::{self, NonNull};
 
-use super::{ffi, PyFrozensetObject, PyTypeInfo};
+use super::{ffi, IntoPyPtr, PyFrozensetObject, PyTypeInfo};
 
 pub unsafe trait PySetPtr: Sized {
     unsafe fn size(self) -> Py_ssize_t;
@@ -20,13 +20,17 @@ pub unsafe trait PySetPtr: Sized {
 }
 
 pub unsafe trait PyMutSetPtr: Sized {
-    unsafe fn add_item<T: PyTypeInfo>(self, item: *mut T) -> c_int;
+    unsafe fn add<T: IntoPyPtr>(self, item: T) -> c_int;
+    #[inline(always)]
+    unsafe fn add_item<T: IntoPyPtr>(self, item: T) -> c_int {
+        self.add(item)
+    }
 }
 
 unsafe impl PySetPtr for *mut PySetObject {
     #[inline(always)]
     unsafe fn size(self) -> Py_ssize_t {
-        pyo3_ffi::PySet_Size(self as *mut PyObject)
+        pyo3_ffi::PySet_Size(self.into_ptr())
     }
 
     #[inline(always)]
@@ -36,14 +40,14 @@ unsafe impl PySetPtr for *mut PySetObject {
         key: &mut *mut PyObject,
         hash: &mut Py_hash_t,
     ) -> bool {
-        ffi::_PySet_NextEntry(self as *mut PyObject, position, key, hash) != 0
+        ffi::_PySet_NextEntry(self.into_ptr(), position, key, hash) != 0
     }
 }
 
 unsafe impl PySetPtr for *mut PyFrozensetObject {
     #[inline(always)]
     unsafe fn size(self) -> Py_ssize_t {
-        pyo3_ffi::PySet_Size(self as *mut PyObject)
+        pyo3_ffi::PySet_Size(self.into_ptr())
     }
 
     #[inline(always)]
@@ -53,14 +57,55 @@ unsafe impl PySetPtr for *mut PyFrozensetObject {
         key: &mut *mut PyObject,
         hash: &mut Py_hash_t,
     ) -> bool {
-        ffi::_PySet_NextEntry(self as *mut PyObject, position, key, hash) != 0
+        ffi::_PySet_NextEntry(self.into_ptr(), position, key, hash) != 0
     }
 }
 
 unsafe impl PyMutSetPtr for *mut PySetObject {
     #[inline(always)]
-    unsafe fn add_item<T: PyTypeInfo>(self, item: *mut T) -> c_int {
-        pyo3_ffi::PySet_Add(self as *mut PyObject, item as *mut PyObject)
+    unsafe fn add<T: IntoPyPtr>(self, item: T) -> c_int {
+        pyo3_ffi::PySet_Add(self.into_ptr(), item.into_ptr())
+    }
+}
+
+unsafe impl PySetPtr for NonNull<PySetObject> {
+    #[inline(always)]
+    unsafe fn size(self) -> Py_ssize_t {
+        pyo3_ffi::PySet_Size(self.into_ptr())
+    }
+
+    #[inline(always)]
+    unsafe fn next_entry(
+        self,
+        position: &mut Py_ssize_t,
+        key: &mut *mut PyObject,
+        hash: &mut Py_hash_t,
+    ) -> bool {
+        ffi::_PySet_NextEntry(self.into_ptr(), position, key, hash) != 0
+    }
+}
+
+unsafe impl PySetPtr for NonNull<PyFrozensetObject> {
+    #[inline(always)]
+    unsafe fn size(self) -> Py_ssize_t {
+        pyo3_ffi::PySet_Size(self.into_ptr())
+    }
+
+    #[inline(always)]
+    unsafe fn next_entry(
+        self,
+        position: &mut Py_ssize_t,
+        key: &mut *mut PyObject,
+        hash: &mut Py_hash_t,
+    ) -> bool {
+        ffi::_PySet_NextEntry(self.into_ptr(), position, key, hash) != 0
+    }
+}
+
+unsafe impl PyMutSetPtr for NonNull<PySetObject> {
+    #[inline(always)]
+    unsafe fn add<T: IntoPyPtr>(self, item: T) -> c_int {
+        pyo3_ffi::PySet_Add(self.into_ptr(), item.into_ptr())
     }
 }
 
