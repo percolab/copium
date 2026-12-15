@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026-present Arseny Boykov (Bobronium) <hi@bobronium.me>
+#
+# SPDX-License-Identifier: MIT
+
 """
 Test that on top of errors equivalent to stdlib, copium also chains descriptive __cause__.
 """

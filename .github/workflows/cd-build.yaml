@@ -14,13 +14,12 @@ jobs:
       max-parallel: 1
       matrix:
         build:
-          - { os: ubuntu-24.04-arm, rust_target: aarch64-unknown-linux-gnu, manylinux: auto, wheel_arch: "manylinux*_aarch64", arch_label: "ARM64", platform_label: "Linux" }
-          - { os: ubuntu-latest,    rust_target: x86_64-unknown-linux-gnu,  manylinux: auto, wheel_arch: "manylinux*_x86_64",  arch_label: "x86_64", platform_label: "Linux" }
-        python:
-          - { tag: "cp314", version: "3.14.0", label: "3.14" }
+          - &linux-arm64 { os: ubuntu-24.04-arm, rust_target: aarch64-unknown-linux-gnu, platform_label: "Linux", arch_label: "ARM64" }
+          - &linux-x64   { os: ubuntu-latest,    rust_target: x86_64-unknown-linux-gnu,  platform_label: "Linux", arch_label: "x86_64" }
+        python: ["3.14"]
 
     runs-on: ${{ matrix.build.os }}
-    name: "Python ${{ matrix.python.label }} - ${{ matrix.build.platform_label }} - ${{ matrix.build.arch_label }}"
+    name: "Python ${{ join(matrix.python, ', ') }} - ${{ matrix.build.platform_label }} - ${{ matrix.build.arch_label }}"
 
     steps:
       - &checkout
@@ -36,30 +35,36 @@ jobs:
         with:
           enable-cache: true
 
+      - &set-build-version
+        name: Set build version
+        run: uv run --no-project python tools/set_build_version.py
+
       - &install-python-non-linux
         name: Install Python (non-Linux)
         if: runner.os != 'Linux'
         shell: bash
+        env:
+          IS_EMULATED: ${{ contains(matrix.build.emulated_pythons, matrix.python) }}
         run: |
-          if [[ "${{ matrix.build.os }}" == "windows-11-arm" && "${{ matrix.python.label }}" =~ ^3\.(10|11|12)$ ]]; then
-            uv python install ${{ matrix.python.version }}
-            echo "PYTHON=python${{ matrix.python.label }}" >> "$GITHUB_ENV"
-          else
-            if [[ "${{ matrix.build.os }}" == "windows-11-arm" ]]; then
-              uv python install cpython-${{ matrix.python.version }}-windows-aarch64-none
+          for version in ${{ join(matrix.python, ' ') }}; do
+            if [[ "$IS_EMULATED" == "true" ]]; then
+              uv python install "$version"
+              interpreters+=("python$version")
             else
-              uv python install ${{ matrix.python.version }}
+              python="cpython-$version-${{ matrix.build.python_platform }}"
+              uv python install "$python"
+              interpreters+=("$(uv python find "$python")")
             fi
-            echo "PYTHON=$(uv python find ${{ matrix.python.version }})" >> "$GITHUB_ENV"
-          fi
+          done
+          echo "INTERPRETERS=${interpreters[*]}" >> "$GITHUB_ENV"
 
-      - &build-wheel
-        name: Build wheel
+      - &build-wheels
+        name: Build wheels
         uses: PyO3/maturin-action@v1
         with:
           target: ${{ matrix.build.rust_target }}
-          manylinux: ${{ matrix.build.manylinux || 'auto' }}
-          args: --release --out dist -i ${{ env.PYTHON || matrix.python.label }}
+          manylinux: auto
+          args: --release --out dist -i ${{ env.INTERPRETERS || join(matrix.python, ' ') }}
           rust-toolchain: nightly
           sccache: "true"
         env:
@@ -76,7 +81,7 @@ jobs:
         name: Upload wheel artifact
         uses: actions/upload-artifact@v4
         with:
-          name: "Wheels-${{ matrix.python.label }}-${{ matrix.build.platform_label }}-${{ matrix.build.arch_label }}"
+          name: "Wheels-${{ join(matrix.python, '-') }}-${{ matrix.build.platform_label }}-${{ matrix.build.arch_label }}"
           path: dist/*.whl
 
   leading_tests:
@@ -85,123 +90,25 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        build:
-          - { os: ubuntu-24.04-arm, wheel_arch: "manylinux*_aarch64", arch_label: "ARM64", platform_label: "Linux" }
-        python:
-          - { tag: "cp314", version: "3.14.0", label: "3.14", branch: "3.14" }
+        build: [*linux-arm64]
+        python: ["3.14"]
 
     runs-on: ${{ matrix.build.os }}
-    name: "Tests - Python ${{ matrix.python.label }} - ${{ matrix.build.platform_label }} - ${{ matrix.build.arch_label }}"
+    name: "Tests - Python ${{ join(matrix.python, ', ') }} - ${{ matrix.build.platform_label }} - ${{ matrix.build.arch_label }}"
 
     steps:
       - *checkout
       - *setup-uv
-      - &download-test-wheel
-        name: Download wheel artifact
+      - name: Download wheel artifact
         uses: actions/download-artifact@v4
         with:
-          name: "Wheels-${{ matrix.python.label }}-${{ matrix.build.platform_label }}-${{ matrix.build.arch_label }}"
+          name: "Wheels-${{ join(matrix.python, '-') }}-${{ matrix.build.platform_label }}-${{ matrix.build.arch_label }}"
           path: dist
 
-      - &should-test
-        name: Check test eligibility
-        id: should_test
-        shell: bash
-        run: echo "run=true" >> "$GITHUB_OUTPUT"
-        if: matrix.build.os != 'windows-11-arm' || !contains(fromJSON('["cp310","cp311","cp312"]'), matrix.python.tag)
-
-      - &find-test-wheel
-        name: Find built wheel
-        id: wheel
-        if: steps.should_test.outputs.run == 'true'
-        shell: bash
-        run: |
-          wheel=$(find dist -name "*-${{ matrix.python.tag }}-${{ matrix.build.wheel_arch }}.whl" -type f | head -n1)
-          if [[ -z "$wheel" && "${{ matrix.build.platform_label }}" == "Linux" ]]; then
-            case "${{ matrix.build.arch_label }}" in
-              "x86_64")
-                wheel=$(find dist -name "*-${{ matrix.python.tag }}-*-musllinux*_x86_64.whl" -type f | head -n1)
-                ;;
-              "ARM64")
-                wheel=$(find dist -name "*-${{ matrix.python.tag }}-*-musllinux*_aarch64.whl" -type f | head -n1)
-                ;;
-            esac
-          fi
-          if [[ -z "$wheel" ]]; then
-            echo "No compatible wheel found"
-            exit 1
-          fi
-          echo "path=$wheel" >> "$GITHUB_OUTPUT"
-
-      - &setup-test-env
-        name: Setup test environment
-        if: steps.should_test.outputs.run == 'true'
-        run: |
-          uv venv --python ${{ env.PYTHON || matrix.python.label }} --clear
-          uv sync --extra test --no-install-project
-          uv pip install "${{ steps.wheel.outputs.path }}"
-
-      - &test-built-wheel
-        name: Test built wheel
-        if: steps.should_test.outputs.run == 'true'
-        run: uv run --no-sync pytest tests/ -vvv
-
-      - &test-shuffle-a
-        name: Test shuffle A
-        if: steps.should_test.outputs.run == 'true'
-        run: uv run --no-sync pytest tests/ -v --random-order --random-order-seed=A
-
-      - &test-shuffle-b
-        name: Test shuffle B
-        if: steps.should_test.outputs.run == 'true'
-        run: uv run --no-sync pytest tests/ -v --random-order --random-order-seed=B
-
-      - &test-shuffle-c
-        name: Test shuffle C
-        if: steps.should_test.outputs.run == 'true'
-        run: uv run --no-sync pytest tests/ -v --random-order --random-order-seed=C
-
-      - &test-shuffle-d
-        name: Test shuffle D
-        if: steps.should_test.outputs.run == 'true'
-        run: uv run --no-sync pytest tests/ -v --random-order --random-order-seed=D
-
-      - &cache-cpython-tests
-        name: Cache CPython test suite
-        id: cpython-cache
-        if: steps.should_test.outputs.run == 'true'
-        uses: actions/cache@v4
-        with:
-          path: cpython-tests
-          key: cpython-tests-${{ matrix.python.branch || matrix.python.label }}
-
-      - &checkout-cpython-tests
-        name: Checkout CPython test suite
-        if: steps.should_test.outputs.run == 'true' && steps.cpython-cache.outputs.cache-hit != 'true'
-        uses: actions/checkout@v5
-        with:
-          repository: python/cpython
-          ref: ${{ matrix.python.branch || matrix.python.label }}
-          sparse-checkout: Lib/test
-          sparse-checkout-cone-mode: true
-          path: cpython-tests
-
-      - &test-cpython-copy-patched
-        name: Test CPython test_copy (patched)
-        if: steps.should_test.outputs.run == 'true'
-        env:
-          COPIUM_PATCH_ENABLE: "1"
-          PYTHONPATH: ${{ github.workspace }}/cpython-tests/Lib
-        run: uv run --no-sync python -m unittest test.test_copy -v
-
-      - &test-cpython-copy-patched-dict-memo
-        name: Test CPython test_copy (patched, dict memo)
-        if: steps.should_test.outputs.run == 'true'
-        env:
-          COPIUM_PATCH_ENABLE: "1"
-          COPIUM_USE_DICT_MEMO: "1"
-          PYTHONPATH: ${{ github.workspace }}/cpython-tests/Lib
-        run: uv run --no-sync python -m unittest test.test_copy -v
+      - &test-wheels
+        name: Test wheels
+        if: ${{ !contains(matrix.build.emulated_pythons, matrix.python) }}
+        run: uv run --no-project python tools/test_wheels.py ${{ join(matrix.python, ' ') }}
 
   build_and_test:
     needs:
@@ -212,52 +119,37 @@ jobs:
       max-parallel: 64
       matrix:
         build:
-          - { os: ubuntu-latest,    rust_target: x86_64-unknown-linux-gnu,    manylinux: auto, wheel_arch: "manylinux*_x86_64",  arch_label: "x86_64",        platform_label: "Linux" }
-          - { os: ubuntu-24.04-arm, rust_target: aarch64-unknown-linux-gnu,   manylinux: auto, wheel_arch: "manylinux*_aarch64", arch_label: "ARM64",         platform_label: "Linux" }
-          - { os: windows-latest,   rust_target: x86_64-pc-windows-msvc,                       wheel_arch: "win_amd64",          arch_label: "x64",           platform_label: "Windows" }
-          - { os: windows-11-arm,   rust_target: aarch64-pc-windows-msvc,                      wheel_arch: "win_arm64",          arch_label: "ARM64",         platform_label: "Windows" }
-          - { os: macos-15,         rust_target: aarch64-apple-darwin,                          wheel_arch: "macosx*_arm64",      arch_label: "Apple Silicon", platform_label: "macOS" }
-          - { os: macos-15-intel,   rust_target: x86_64-apple-darwin,                           wheel_arch: "macosx*_x86_64",     arch_label: "Intel",         platform_label: "macOS" }
-        python:
-          - { tag: "cp310",  version: "3.10.11", label: "3.10" }
-          - { tag: "cp311",  version: "3.11.9",  label: "3.11" }
-          - { tag: "cp312",  version: "3.12.10", label: "3.12" }
-          - { tag: "cp313",  version: "3.13.9",  label: "3.13" }
-          - { tag: "cp314",  version: "3.14.0",  label: "3.14" }
-          - { tag: "cp314t", version: "3.14t",   label: "3.14t", branch: "3.14" }
+          - *linux-x64
+          - *linux-arm64
+          - { os: windows-latest, rust_target: x86_64-pc-windows-msvc,  python_platform: windows-x86_64-none,  platform_label: "Windows", arch_label: "x64" }
+          - { os: windows-11-arm, rust_target: aarch64-pc-windows-msvc, python_platform: windows-aarch64-none, platform_label: "Windows", arch_label: "ARM64", emulated_pythons: ["3.10", "3.11", "3.12"] }
+          - { os: macos-15-intel, rust_target: x86_64-apple-darwin,     python_platform: macos-x86_64-none,    platform_label: "macOS",   arch_label: "Intel" }
+        python: &all-pythons ["3.10", "3.11", "3.12", "3.13", "3.14", "3.14t"]
         exclude:
-          - build: { os: ubuntu-24.04-arm, rust_target: aarch64-unknown-linux-gnu, manylinux: auto, wheel_arch: "manylinux*_aarch64", arch_label: "ARM64", platform_label: "Linux" }
-            python: { tag: "cp314", version: "3.14.0", label: "3.14" }
-          - build: { os: ubuntu-latest, rust_target: x86_64-unknown-linux-gnu, manylinux: auto, wheel_arch: "manylinux*_x86_64", arch_label: "x86_64", platform_label: "Linux" }
-            python: { tag: "cp314", version: "3.14.0", label: "3.14" }
+          - { build: *linux-arm64, python: "3.14" }
+          - { build: *linux-x64,   python: "3.14" }
+        include:
+          - workaround_for_runner_shortage: https://github.com/actions/runner-images/issues/15291
+            build: { os: macos-15, rust_target: aarch64-apple-darwin, python_platform: macos-aarch64-none, platform_label: "macOS", arch_label: "Apple Silicon" }
+            python: *all-pythons
 
     runs-on: ${{ matrix.build.os }}
-    name: "Python ${{ matrix.python.label }} - ${{ matrix.build.platform_label }} - ${{ matrix.build.arch_label }}"
+    name: "Python ${{ join(matrix.python, ', ') }} - ${{ matrix.build.platform_label }} - ${{ matrix.build.arch_label }}"
 
     steps:
       - *checkout
       - *setup-uv
+      - *set-build-version
       - *install-python-non-linux
-      - *build-wheel
+      - *build-wheels
       - *clear-sccache-linux
       - *upload-wheel-artifacts
-      - *should-test
-      - *find-test-wheel
-      - *setup-test-env
-      - *test-built-wheel
-      - *test-shuffle-a
-      - *test-shuffle-b
-      - *test-shuffle-c
-      - *test-shuffle-d
-      - *cache-cpython-tests
-      - *checkout-cpython-tests
-      - *test-cpython-copy-patched
-      - *test-cpython-copy-patched-dict-memo
+      - *test-wheels
 
   codspeed:
     name: "CodSpeed ${{ matrix.mode.label }} - Python 3.14 - ${{ matrix.shard.name }}"
     needs: leading_wheels
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       BENCH_ARTIFACT: "Wheels-3.14-Linux-x86_64"
       BENCH_WHL_GLOB: "*-cp314-*-manylinux*_x86_64.whl"

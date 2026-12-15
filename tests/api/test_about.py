@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2025-present Arseny Boykov (Bobronium) <mail@bobronium.me>
 #
 # SPDX-License-Identifier: MIT
+from importlib.metadata import version
 from typing import Literal
 
 import pytest
@@ -33,3 +34,14 @@ def test_about() -> None:
     )
     assert_type(copium.__about__.__authors__[0].name, FIRST_AUTHOR_NAME)
     assert_type(copium.__about__.__authors__[0].email, FIRST_AUTHOR_EMAIL)
+
+
+def test_version_matches_installed_package() -> None:
+    assert copium.__about__.__version__ == version("copium")
+
+
+def test_version_tuple_matches_version() -> None:
+    info = copium.__about__.__version_tuple__
+    release = f"{info.major}.{info.minor}.{info.patch}"
+    development = "" if info.dev is None else f".dev{info.dev}"
+    assert release + development == copium.__about__.__version__

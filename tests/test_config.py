@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026-present Arseny Boykov (Bobronium) <hi@bobronium.me>
+#
+# SPDX-License-Identifier: MIT
+
 """
 Tests for copium configuration: both programmatic (configure/get_config) and env vars.
 """
