@@ -206,11 +206,10 @@ unsafe fn build_patched_code(target: *mut PyObject) -> *mut PyObject {
             return ptr::null_mut();
         }
 
-        let new_consts = py::list::new(n);
-        if new_consts.is_null() {
+        let Some(new_consts) = py::list::new(n) else {
             template_consts.decref();
             return ptr::null_mut();
-        }
+        };
 
         for j in 0..n {
             let item = if j == sentinel_idx {
@@ -243,12 +242,11 @@ unsafe fn build_patched_code(target: *mut PyObject) -> *mut PyObject {
             return ptr::null_mut();
         }
 
-        let kwargs = py::dict::new();
-        if kwargs.is_null() {
+        let Some(kwargs) = py::dict::new() else {
             replace.decref();
             consts_tuple.decref();
             return ptr::null_mut();
-        }
+        };
         if kwargs.set_item_cstr(crate::cstr!("co_consts"), consts_tuple) < 0 {
             kwargs.decref();
             replace.decref();
@@ -257,12 +255,11 @@ unsafe fn build_patched_code(target: *mut PyObject) -> *mut PyObject {
         }
         consts_tuple.decref();
 
-        let empty = py::tuple::new(0);
-        if empty.is_null() {
+        let Some(empty) = py::tuple::new(0) else {
             kwargs.decref();
             replace.decref();
             return ptr::null_mut();
-        }
+        };
         let new_code = replace.call_with_kwargs(empty, kwargs);
         empty.decref();
         replace.decref();
