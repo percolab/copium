@@ -257,7 +257,7 @@ jobs:
   codspeed:
     name: "CodSpeed ${{ matrix.mode.label }} - Python 3.14 - ${{ matrix.shard.name }}"
     needs: leading_wheels
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       BENCH_ARTIFACT: "Wheels-3.14-Linux-x86_64"
       BENCH_WHL_GLOB: "*-cp314-*-manylinux*_x86_64.whl"
