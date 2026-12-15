@@ -14,7 +14,7 @@ class VersionInfo(NamedTuple):
     minor: int
     patch: int
     pre: str | None  # 'a1,b2,rc3'
-    dev: int | None  # number of commits since last tagged release
+    dev: int | None  # number of commits in the history of this build
     local: str  # build hash, omitted from PyPI releases
 
 __version__: str

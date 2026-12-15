@@ -1,7 +1,41 @@
 use std::ffi::CString;
-use std::ptr;
+use std::fmt;
+use std::ptr::{self, NonNull};
 
 use crate::py::{self, *};
+
+struct Version {
+    major: i64,
+    minor: i64,
+    patch: i64,
+    development: Option<i64>,
+}
+
+impl Version {
+    fn of_package() -> Self {
+        let number = |component: &str| component.parse().unwrap_or(0);
+        Self {
+            major: number(env!("CARGO_PKG_VERSION_MAJOR")),
+            minor: number(env!("CARGO_PKG_VERSION_MINOR")),
+            patch: number(env!("CARGO_PKG_VERSION_PATCH")),
+            development: development_number(env!("CARGO_PKG_VERSION_PRE")),
+        }
+    }
+}
+
+impl fmt::Display for Version {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}.{}.{}", self.major, self.minor, self.patch)?;
+        match self.development {
+            Some(number) => write!(formatter, ".dev{number}"),
+            None => Ok(()),
+        }
+    }
+}
+
+fn development_number(pre_release: &str) -> Option<i64> {
+    pre_release.strip_prefix("dev.")?.parse().ok()
+}
 
 static mut ABOUT_METHODS: [PyMethodDef; 1] = [PyMethodDef::zeroed()];
 
@@ -26,8 +60,8 @@ pub unsafe fn create_module(parent: *mut PyObject) -> i32 {
             return -1;
         }
 
-        let version = env!("CARGO_PKG_VERSION");
-        let version_cstring = CString::new(version).unwrap();
+        let version = Version::of_package();
+        let version_cstring = CString::new(version.to_string()).unwrap();
         module.add_module_string_constant(crate::cstr!("__version__"), version_cstring.as_c_str());
 
         let collections = py::module::import(crate::cstr!("collections"));
@@ -59,36 +93,31 @@ pub unsafe fn create_module(parent: *mut PyObject) -> i32 {
             return -1;
         }
 
-        // Parse version
-        let parts: Vec<&str> = version.split('.').collect();
-        let major = parts
-            .first()
-            .and_then(|s| s.parse::<i64>().ok())
-            .unwrap_or(0);
-        let minor = parts
-            .get(1)
-            .and_then(|s| s.parse::<i64>().ok())
-            .unwrap_or(0);
-        let patch_str = parts.get(2).map(|s| *s).unwrap_or("0");
-        let patch = patch_str
-            .split('+')
-            .next()
-            .and_then(|s| s.parse::<i64>().ok())
-            .unwrap_or(0);
+        let development = match version.development {
+            Some(number) => py::long::from_i64(number).map(NonNull::cast::<PyObject>),
+            None => Some(py::NoneObject.newref()),
+        };
+        let Some(development) = development else {
+            vi_cls.decref();
+            namedtuple.decref();
+            module.decref();
+            return -1;
+        };
 
         let build_hash = env!("COPIUM_BUILD_HASH");
         let local_cstring = CString::new(build_hash).unwrap();
 
         let vi = py::call::call_function!(
             vi_cls,
-            crate::cstr!("lllOOs"),
-            major,
-            minor,
-            patch,
+            crate::cstr!("LLLOOs"),
+            version.major,
+            version.minor,
+            version.patch,
             py::NoneObject,
-            py::NoneObject,
+            development.as_ptr(),
             local_cstring.as_c_str(),
         );
+        development.decref();
 
         module.add_module_object(crate::cstr!("VersionInfo"), vi_cls);
         if !vi.is_null() {
