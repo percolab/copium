@@ -123,12 +123,15 @@ jobs:
           - *linux-arm64
           - { os: windows-latest, rust_target: x86_64-pc-windows-msvc,  python_platform: windows-x86_64-none,  platform_label: "Windows", arch_label: "x64" }
           - { os: windows-11-arm, rust_target: aarch64-pc-windows-msvc, python_platform: windows-aarch64-none, platform_label: "Windows", arch_label: "ARM64", emulated_pythons: ["3.10", "3.11", "3.12"] }
-          - { os: macos-15,       rust_target: aarch64-apple-darwin,    python_platform: macos-aarch64-none,   platform_label: "macOS",   arch_label: "Apple Silicon" }
           - { os: macos-15-intel, rust_target: x86_64-apple-darwin,     python_platform: macos-x86_64-none,    platform_label: "macOS",   arch_label: "Intel" }
-        python: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.14t"]
+        python: &all-pythons ["3.10", "3.11", "3.12", "3.13", "3.14", "3.14t"]
         exclude:
           - { build: *linux-arm64, python: "3.14" }
           - { build: *linux-x64,   python: "3.14" }
+        include:
+          - workaround_for_runner_shortage: https://github.com/actions/runner-images/issues/15291
+            build: { os: macos-15, rust_target: aarch64-apple-darwin, python_platform: macos-aarch64-none, platform_label: "macOS", arch_label: "Apple Silicon" }
+            python: *all-pythons
 
     runs-on: ${{ matrix.build.os }}
     name: "Python ${{ join(matrix.python, ', ') }} - ${{ matrix.build.platform_label }} - ${{ matrix.build.arch_label }}"
