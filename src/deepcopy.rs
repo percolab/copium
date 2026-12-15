@@ -187,6 +187,7 @@ pub unsafe fn deepcopy<R: PyRef, M: Memo>(object: R, memo: &mut M) -> PyResult {
 }
 
 impl PyDeepCopy for *mut PyListObject {
+    #[inline(never)]
     unsafe fn deepcopy<M: Memo>(self, memo: &mut M, probe: M::Probe) -> PyResult {
         unsafe {
             let sz = self.length();
@@ -255,6 +256,7 @@ impl PyDeepCopy for *mut PyListObject {
 }
 
 impl PyDeepCopy for *mut PyTupleObject {
+    #[inline(never)]
     unsafe fn deepcopy<M: Memo>(self, memo: &mut M, probe: M::Probe) -> PyResult {
         unsafe {
             let sz = self.length();
@@ -297,6 +299,7 @@ impl PyDeepCopy for *mut PyTupleObject {
 }
 
 impl PyDeepCopy for *mut PyDictObject {
+    #[inline(never)]
     unsafe fn deepcopy<M: Memo>(self, memo: &mut M, probe: M::Probe) -> PyResult {
         unsafe {
             let copied = py::dict::new_presized(self.len())?;
@@ -350,6 +353,7 @@ impl PyDeepCopy for *mut PyDictObject {
 }
 
 impl PyDeepCopy for *mut PySetObject {
+    #[inline(never)]
     unsafe fn deepcopy<M: Memo>(self, memo: &mut M, probe: M::Probe) -> PyResult {
         unsafe {
             let sz = self.len();
@@ -408,6 +412,7 @@ impl PyDeepCopy for *mut PySetObject {
 }
 
 impl PyDeepCopy for *mut PyFrozensetObject {
+    #[inline(never)]
     unsafe fn deepcopy<M: Memo>(self, memo: &mut M, probe: M::Probe) -> PyResult {
         unsafe {
             let sz = self.len();
@@ -468,6 +473,7 @@ impl PyDeepCopy for *mut PyFrozensetObject {
 }
 
 impl PyDeepCopy for *mut PyByteArrayObject {
+    #[inline(never)]
     unsafe fn deepcopy<M: Memo>(self, memo: &mut M, probe: M::Probe) -> PyResult {
         unsafe {
             let sz = self.len();
@@ -488,6 +494,7 @@ impl PyDeepCopy for *mut PyByteArrayObject {
 }
 
 impl PyDeepCopy for *mut PyMethodObject {
+    #[inline(never)]
     unsafe fn deepcopy<M: Memo>(self, memo: &mut M, probe: M::Probe) -> PyResult {
         unsafe {
             let func = self.function();
@@ -517,6 +524,7 @@ impl PyDeepCopy for *mut PyMethodObject {
 }
 
 impl PyDeepCopy for *mut PyObject {
+    #[inline(never)]
     unsafe fn deepcopy<M: Memo>(self, memo: &mut M, probe: M::Probe) -> PyResult {
         unsafe {
             let mut custom_deepcopy_method: *mut PyObject = ptr::null_mut();
