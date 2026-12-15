@@ -175,6 +175,9 @@ extend-ignore = [
 "__about__.py" = ["ALL"]
 "tests/*" = ["S101", "ANN", "ERA", "SLOT", "SLF", "PLW", "PT0", "N", "FIX", "TD", "B024", "PLE", "PYI", "PLC", "BLE", "S", "PERF", "ARG001"]
 
+[tool.ruff.lint.flake8-copyright]
+notice-rgx = "SPDX-FileCopyrightText: \\d{4}"
+
 [tool.ruff.lint.pep8-naming]
 extend-ignore-names = ["mcs"]
 
