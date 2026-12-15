@@ -36,6 +36,10 @@ jobs:
         with:
           enable-cache: true
 
+      - &set-build-version
+        name: Set build version
+        run: uv run --no-project python tools/set_build_version.py
+
       - &install-python-non-linux
         name: Install Python (non-Linux)
         if: runner.os != 'Linux'
@@ -237,6 +241,7 @@ jobs:
     steps:
       - *checkout
       - *setup-uv
+      - *set-build-version
       - *install-python-non-linux
       - *build-wheel
       - *clear-sccache-linux
