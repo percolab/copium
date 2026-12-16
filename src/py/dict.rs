@@ -5,16 +5,6 @@ use std::ptr::NonNull;
 
 use super::{ffi, IntoPyPtr, Status};
 
-#[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
-pub type PyDictWatchCallback = Option<
-    unsafe extern "C" fn(
-        event: i32,
-        dict: *mut PyObject,
-        key: *mut PyObject,
-        new_value: *mut PyObject,
-    ) -> i32,
->;
-
 pub unsafe trait PyMapPtr: Sized {
     unsafe fn size(self) -> Py_ssize_t;
     #[inline(always)]
@@ -35,8 +25,6 @@ pub unsafe trait PyMapPtr: Sized {
         value: &mut *mut PyObject,
     ) -> bool;
     unsafe fn set_item_cstr<V: IntoPyPtr>(self, key: &CStr, value: V) -> c_int;
-    unsafe fn watch(self, watcher_id: i32) -> c_int;
-    unsafe fn unwatch(self, watcher_id: i32) -> c_int;
 }
 
 unsafe impl PyMapPtr for *mut PyDictObject {
@@ -100,34 +88,6 @@ unsafe impl PyMapPtr for *mut PyDictObject {
     #[inline(always)]
     unsafe fn set_item_cstr<V: IntoPyPtr>(self, key: &CStr, value: V) -> c_int {
         pyo3_ffi::PyDict_SetItemString(self.into_ptr(), key.as_ptr(), value.into_ptr())
-    }
-
-    #[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
-    #[inline(always)]
-    unsafe fn watch(self, watcher_id: i32) -> c_int {
-        ffi::PyDict_Watch(watcher_id, self.into_ptr())
-    }
-
-    #[cfg(not(all(Py_3_14, not(Py_GIL_DISABLED))))]
-    #[inline(always)]
-    unsafe fn watch(self, watcher_id: i32) -> c_int {
-        let _ = self;
-        let _ = watcher_id;
-        -1
-    }
-
-    #[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
-    #[inline(always)]
-    unsafe fn unwatch(self, watcher_id: i32) -> c_int {
-        ffi::PyDict_Unwatch(watcher_id, self.into_ptr())
-    }
-
-    #[cfg(not(all(Py_3_14, not(Py_GIL_DISABLED))))]
-    #[inline(always)]
-    unsafe fn unwatch(self, watcher_id: i32) -> c_int {
-        let _ = self;
-        let _ = watcher_id;
-        -1
     }
 }
 
@@ -193,34 +153,6 @@ unsafe impl PyMapPtr for NonNull<PyDictObject> {
     unsafe fn set_item_cstr<V: IntoPyPtr>(self, key: &CStr, value: V) -> c_int {
         pyo3_ffi::PyDict_SetItemString(self.into_ptr(), key.as_ptr(), value.into_ptr())
     }
-
-    #[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
-    #[inline(always)]
-    unsafe fn watch(self, watcher_id: i32) -> c_int {
-        ffi::PyDict_Watch(watcher_id, self.into_ptr())
-    }
-
-    #[cfg(not(all(Py_3_14, not(Py_GIL_DISABLED))))]
-    #[inline(always)]
-    unsafe fn watch(self, watcher_id: i32) -> c_int {
-        let _ = self;
-        let _ = watcher_id;
-        -1
-    }
-
-    #[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
-    #[inline(always)]
-    unsafe fn unwatch(self, watcher_id: i32) -> c_int {
-        ffi::PyDict_Unwatch(watcher_id, self.into_ptr())
-    }
-
-    #[cfg(not(all(Py_3_14, not(Py_GIL_DISABLED))))]
-    #[inline(always)]
-    unsafe fn unwatch(self, watcher_id: i32) -> c_int {
-        let _ = self;
-        let _ = watcher_id;
-        -1
-    }
 }
 
 #[inline(always)]
@@ -231,38 +163,4 @@ pub unsafe fn new() -> super::PyResult<PyDictObject> {
 #[inline(always)]
 pub unsafe fn new_presized(length: Py_ssize_t) -> super::PyResult<PyDictObject> {
     NonNull::new(ffi::_PyDict_NewPresized(length) as *mut PyDictObject)
-}
-
-#[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
-#[inline(always)]
-pub unsafe fn add_watcher(callback: PyDictWatchCallback) -> i32 {
-    ffi::PyDict_AddWatcher(callback)
-}
-
-#[cfg(not(all(Py_3_14, not(Py_GIL_DISABLED))))]
-#[inline(always)]
-pub unsafe fn add_watcher(
-    callback: Option<
-        unsafe extern "C" fn(
-            event: i32,
-            dict: *mut PyObject,
-            key: *mut PyObject,
-            new_value: *mut PyObject,
-        ) -> i32,
-    >,
-) -> i32 {
-    let _ = callback;
-    -1
-}
-
-#[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
-#[inline(always)]
-pub unsafe fn clear_watcher(watcher_id: i32) {
-    let _ = ffi::PyDict_ClearWatcher(watcher_id);
-}
-
-#[cfg(not(all(Py_3_14, not(Py_GIL_DISABLED))))]
-#[inline(always)]
-pub unsafe fn clear_watcher(watcher_id: i32) {
-    let _ = watcher_id;
 }

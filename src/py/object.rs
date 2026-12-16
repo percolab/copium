@@ -70,9 +70,6 @@ pub unsafe trait PyObjectPtr: Sized {
     unsafe fn fast_sequence_length(self) -> Py_ssize_t;
     unsafe fn sequence_to_tuple(self) -> *mut PyTupleObject;
     unsafe fn sequence_to_list(self) -> *mut PyListObject;
-    #[cfg(all(Py_3_14, Py_GIL_DISABLED))]
-    unsafe fn iter_next_item(self, item: &mut *mut PyObject) -> i32;
-
     unsafe fn repr(self) -> *mut PyUnicodeObject;
     unsafe fn str_(self) -> *mut PyUnicodeObject;
     unsafe fn is_callable(self) -> bool;
@@ -242,12 +239,6 @@ unsafe impl<T: PyTypeInfo> PyObjectPtr for *mut T {
     #[inline(always)]
     unsafe fn sequence_to_list(self) -> *mut PyListObject {
         pyo3_ffi::PySequence_List(self.into_ptr()) as *mut PyListObject
-    }
-
-    #[cfg(all(Py_3_14, Py_GIL_DISABLED))]
-    #[inline(always)]
-    unsafe fn iter_next_item(self, item: &mut *mut PyObject) -> i32 {
-        ffi::PyIter_NextItem(self.into_ptr(), item)
     }
 
     #[inline(always)]
@@ -459,12 +450,6 @@ unsafe impl<T: PyTypeInfo> PyObjectPtr for NonNull<T> {
     #[inline(always)]
     unsafe fn sequence_to_list(self) -> *mut PyListObject {
         pyo3_ffi::PySequence_List(self.into_ptr()) as *mut PyListObject
-    }
-
-    #[cfg(all(Py_3_14, Py_GIL_DISABLED))]
-    #[inline(always)]
-    unsafe fn iter_next_item(self, item: &mut *mut PyObject) -> i32 {
-        ffi::PyIter_NextItem(self.into_ptr(), item)
     }
 
     #[inline(always)]

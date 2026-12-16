@@ -1,6 +1,5 @@
 use std::cell::UnsafeCell;
 use std::ffi::{CStr, CString};
-use std::mem::MaybeUninit;
 use std::os::raw::c_int;
 use std::ptr;
 
@@ -25,27 +24,6 @@ impl PtrSlot {
     pub unsafe fn set(&self, val: *mut PyObject) {
         unsafe {
             *self.0.get() = val;
-        }
-    }
-}
-
-#[repr(transparent)]
-pub struct Slot<T>(UnsafeCell<MaybeUninit<T>>);
-unsafe impl<T> Sync for Slot<T> {}
-
-impl<T: Copy> Slot<T> {
-    pub const fn uninit() -> Self {
-        Self(UnsafeCell::new(MaybeUninit::uninit()))
-    }
-
-    #[inline(always)]
-    pub unsafe fn get(&self) -> T {
-        unsafe { (*self.0.get()).assume_init() }
-    }
-
-    pub unsafe fn set(&self, val: T) {
-        unsafe {
-            *self.0.get() = MaybeUninit::new(val);
         }
     }
 }
@@ -356,32 +334,6 @@ macro_rules! py_cache {
 
         #[allow(unused_unsafe)]
         SLOT.get()
-    }};
-}
-
-/// Body returns `Option<T>`, None = init error.
-#[macro_export]
-macro_rules! py_cache_typed {
-    ($T:ty, $($body:tt)+) => {{
-        static SLOT: $crate::cache::Slot<$T> = $crate::cache::Slot::uninit();
-
-        #[allow(unused_unsafe)]
-        unsafe fn __init() -> ::std::os::raw::c_int {
-            let val: Option<$T> =
-                (|| -> Option<$T> { unsafe { $($body)+ } })();
-            match val {
-                Some(v) => {
-                    unsafe { SLOT.set(v); }
-                    0
-                }
-                None => -1,
-            }
-        }
-
-        ::inventory::submit! { $crate::cache::CacheEntry { init_fn: __init } }
-
-        #[allow(unused_unsafe)]
-        unsafe { SLOT.get() }
     }};
 }
 
