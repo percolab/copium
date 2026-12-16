@@ -36,6 +36,7 @@ htmlcov/
 .idea/
 .DS_Store
 .build-cache
+/target/
 .task
 .pgo
 *.so

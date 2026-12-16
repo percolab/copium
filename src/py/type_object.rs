@@ -13,6 +13,7 @@ pub unsafe trait PyTypeObjectPtr {
     unsafe fn is_list_tuple_or_dict_subclass(self) -> bool;
     unsafe fn is_atomic_immutable(self) -> bool;
     unsafe fn is_immutable_collection(self) -> bool;
+    unsafe fn is_frozendict(self) -> bool;
     unsafe fn ready(self) -> Status;
 }
 
@@ -72,6 +73,19 @@ unsafe impl PyTypeObjectPtr for *mut PyTypeObject {
         (self == std::ptr::addr_of_mut!(PyTuple_Type))
             | (self == std::ptr::addr_of_mut!(PyFrozenSet_Type))
             | (self == std::ptr::addr_of_mut!(PySlice_Type))
+            | self.is_frozendict()
+    }
+
+    #[inline(always)]
+    unsafe fn is_frozendict(self) -> bool {
+        #[cfg(Py_3_15)]
+        {
+            self == std::ptr::addr_of_mut!(PyFrozenDict_Type)
+        }
+        #[cfg(not(Py_3_15))]
+        {
+            false
+        }
     }
 
     #[inline(always)]
@@ -140,6 +154,19 @@ unsafe impl PyTypeObjectPtr for NonNull<PyTypeObject> {
         (self_pointer == std::ptr::addr_of_mut!(PyTuple_Type))
             | (self_pointer == std::ptr::addr_of_mut!(PyFrozenSet_Type))
             | (self_pointer == std::ptr::addr_of_mut!(PySlice_Type))
+            | self.is_frozendict()
+    }
+
+    #[inline(always)]
+    unsafe fn is_frozendict(self) -> bool {
+        #[cfg(Py_3_15)]
+        {
+            self.as_ptr() == std::ptr::addr_of_mut!(PyFrozenDict_Type)
+        }
+        #[cfg(not(Py_3_15))]
+        {
+            false
+        }
     }
 
     #[inline(always)]

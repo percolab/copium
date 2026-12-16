@@ -134,6 +134,12 @@ unsafe fn deepcopy_dispatch<M: Memo>(
         {
             return protect_stack!(frozenset_object.deepcopy(memo, probe));
         }
+        #[cfg(Py_3_15)]
+        if let Some(frozendict_object) =
+            PyFrozenDictObject::cast_exact(object_pointer, object_class)
+        {
+            return protect_stack!(frozendict_object.deepcopy(memo, probe));
+        }
         if let Some(byte_array_object) =
             PyByteArrayObject::cast_exact(object_pointer, object_class)
         {
@@ -464,6 +470,52 @@ impl PyDeepCopy for *mut PyFrozensetObject {
             let Some(copied) = copied else {
                 return None;
             };
+
+            if memo.memoize(self, copied, &probe).failed() {
+                copied.decref();
+                return None;
+            }
+
+            ok(copied)
+        }
+    }
+}
+
+#[cfg(Py_3_15)]
+impl PyDeepCopy for *mut PyFrozenDictObject {
+    #[inline(never)]
+    unsafe fn deepcopy<M: Memo>(self, memo: &mut M, probe: M::Probe) -> PyResult {
+        unsafe {
+            let items = py::dict::new_presized(self.size())?;
+
+            let mut position: Py_ssize_t = 0;
+            let mut key: *mut PyObject = ptr::null_mut();
+            let mut value: *mut PyObject = ptr::null_mut();
+            while self.next_entry(&mut position, &mut key, &mut value) {
+                let Some(key_copy) = deepcopy(Borrowed(key), memo) else {
+                    items.decref();
+                    return None;
+                };
+                let Some(value_copy) = deepcopy(Borrowed(value), memo) else {
+                    key_copy.decref();
+                    items.decref();
+                    return None;
+                };
+                if items.set_item_steal_two(key_copy, value_copy).failed() {
+                    items.decref();
+                    return None;
+                }
+            }
+
+            let existing = memo.recall_probed(self, &probe);
+            if unlikely(!existing.is_null()) {
+                items.decref();
+                return ok(NonNull::new_unchecked(existing));
+            }
+
+            let copied = py::frozendict::from_dict(items);
+            items.decref();
+            let copied = copied?;
 
             if memo.memoize(self, copied, &probe).failed() {
                 copied.decref();
