@@ -1,4 +1,4 @@
-use super::{IntoPyPtr, PyObject};
+use super::IntoPyPtr;
 
 #[cfg(Py_GIL_DISABLED)]
 #[inline(always)]

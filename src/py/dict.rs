@@ -3,7 +3,7 @@ use std::ffi::CStr;
 use std::os::raw::c_int;
 use std::ptr::NonNull;
 
-use super::{ffi, IntoPyPtr, PyTypeInfo, Status};
+use super::{ffi, IntoPyPtr, Status};
 
 #[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
 pub type PyDictWatchCallback = Option<
@@ -24,10 +24,6 @@ pub unsafe trait PyMapPtr: Sized {
 
     unsafe fn set_item<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> Status;
     unsafe fn set_item_steal_two<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> Status;
-    #[inline(always)]
-    unsafe fn steal_item<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> Status {
-        self.set_item_steal_two(key, value)
-    }
     unsafe fn get_item<K: IntoPyPtr>(self, key: K) -> *mut PyObject;
     unsafe fn borrow_item_cstr(self, key: &CStr) -> *mut PyObject;
     unsafe fn dict_copy(self) -> *mut PyDictObject;
