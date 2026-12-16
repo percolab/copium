@@ -5,9 +5,9 @@ mod pytype;
 mod table;
 mod tss;
 
-use pyo3_ffi::*;
 use std::ptr;
 
+use crate::py::{IntoPyPtr, PyObject, PyTypeInfo, Status};
 pub use any::AnyMemo;
 pub use dict::DictMemo;
 pub use native::PyMemoObject;
@@ -22,25 +22,25 @@ pub trait Memo: Sized {
 
     const RECALL_CAN_ERROR: bool;
 
-    unsafe fn recall(&mut self, object: *mut PyObject) -> (Self::Probe, *mut PyObject);
+    unsafe fn recall<T: PyTypeInfo>(&mut self, object: *mut T) -> (Self::Probe, *mut T);
 
-    unsafe fn recall_probed(
+    unsafe fn recall_probed<T: PyTypeInfo>(
         &mut self,
-        object: *mut PyObject,
+        object: *mut T,
         probe: &Self::Probe,
-    ) -> *mut PyObject {
+    ) -> *mut T {
         let _ = probe;
         self.recall(object).1
     }
 
-    unsafe fn memoize(
+    unsafe fn memoize<T: PyTypeInfo, C: IntoPyPtr>(
         &mut self,
-        original: *mut PyObject,
-        copy: *mut PyObject,
+        original: *mut T,
+        copy: C,
         probe: &Self::Probe,
-    ) -> i32;
+    ) -> Status;
 
-    unsafe fn forget(&mut self, original: *mut PyObject, probe: &Self::Probe);
+    unsafe fn forget<T: PyTypeInfo>(&mut self, original: *mut T, probe: &Self::Probe);
 
     unsafe fn as_call_arg(&mut self) -> *mut PyObject;
 
