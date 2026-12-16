@@ -1,62 +1,74 @@
 use super::{KeepaliveVec, Memo, MemoCheckpoint, MemoTable, UndoLog};
-use crate::memo::table::{hash_pointer, TOMBSTONE};
 use crate::py::{self, *};
 use std::ffi::c_void;
-use std::hint::unlikely;
+use std::marker::PhantomPinned;
+use std::mem;
 use std::ptr;
 
 #[repr(C)]
 pub struct PyMemoObject {
-    pub ob_base: PyObject,
-    pub table: MemoTable,
-    pub keepalive: KeepaliveVec,
-    pub undo_log: UndoLog,
-    pub dict_proxy: *mut PyObject,
+    ob_base: PyObject,
+    pub(super) table: MemoTable,
+    pub(super) keepalive: KeepaliveVec,
+    undo_log: UndoLog,
+    pub(super) dict_proxy: *mut PyObject,
+    changed_from_python: bool,
+    aliased_from_python: PhantomPinned,
 }
 
 impl PyMemoObject {
-    pub fn init_in_place(&mut self) {
+    pub(super) unsafe fn init_in_place(memo: *mut Self) {
         unsafe {
-            ptr::write(ptr::addr_of_mut!(self.table), MemoTable::new());
-            ptr::write(ptr::addr_of_mut!(self.keepalive), KeepaliveVec::new());
-            ptr::write(ptr::addr_of_mut!(self.undo_log), UndoLog::new());
-            ptr::write(ptr::addr_of_mut!(self.dict_proxy), ptr::null_mut());
+            ptr::addr_of_mut!((*memo).table).write(MemoTable::new());
+            ptr::addr_of_mut!((*memo).keepalive).write(KeepaliveVec::new());
+            ptr::addr_of_mut!((*memo).undo_log).write(UndoLog::new());
+            ptr::addr_of_mut!((*memo).dict_proxy).write(ptr::null_mut());
+            ptr::addr_of_mut!((*memo).changed_from_python).write(false);
         }
     }
 
-    pub fn reset(&mut self) {
+    pub(super) unsafe fn reset(&mut self) {
+        unsafe {
+            self.keepalive.reset();
+            self.undo_log.reset();
+            self.table.reset();
+            self.changed_from_python = false;
+            self.release_proxy();
+        }
+    }
+
+    pub(super) unsafe fn clear(&mut self) {
+        unsafe {
+            self.table.remove_all();
+            self.keepalive.clear();
+            self.release_proxy();
+        }
+    }
+
+    unsafe fn release_proxy(&mut self) {
+        unsafe { mem::replace(&mut self.dict_proxy, ptr::null_mut()).decref_nullable() };
+    }
+
+    pub(super) fn release_originals(&mut self) {
+        self.changed_from_python = true;
         self.keepalive.clear();
-        self.keepalive.shrink_if_large();
-        self.undo_log.clear();
-        self.undo_log.shrink_if_large();
-        self.table.reset();
-        if !self.dict_proxy.is_null() {
-            unsafe { self.dict_proxy.decref() };
-            self.dict_proxy = ptr::null_mut();
-        }
     }
 
-    #[inline(always)]
-    pub fn checkpoint(&self) -> MemoCheckpoint {
-        self.undo_log.keys.len()
+    pub(super) unsafe fn insert_from_python(
+        &mut self,
+        address: usize,
+        copy: *mut PyObject,
+    ) -> Status {
+        self.changed_from_python = true;
+        self.undo_log.append(address);
+        unsafe { self.table.insert_since(0, address, copy) }
     }
 
     #[cold]
-    pub fn rollback(&mut self, cp: MemoCheckpoint) {
-        for i in cp..self.undo_log.keys.len() {
-            let key = self.undo_log.keys[i];
-            let hash = hash_pointer(key);
-            let _ = self.table.remove_h(key, hash);
+    pub unsafe fn rollback(&mut self, checkpoint: MemoCheckpoint) {
+        for address in self.undo_log.split_off(checkpoint) {
+            unsafe { self.table.remove_since(0, address) };
         }
-        self.undo_log.keys.truncate(cp);
-    }
-
-    pub(crate) fn insert_logged(&mut self, key: usize, value: *mut PyObject, hash: usize) -> i32 {
-        if self.table.insert_h(key, value, hash) < 0 {
-            return -1;
-        }
-        self.undo_log.append(key);
-        0
     }
 
     #[cold]
@@ -66,24 +78,17 @@ impl PyMemoObject {
                 return ptr::null_mut();
             };
 
-            if self.table.slots.is_null() {
-                return dict.as_ptr();
-            }
-
-            for i in 0..self.table.size {
-                let entry = &*self.table.slots.add(i);
-                if entry.key != 0 && entry.key != TOMBSTONE {
-                    let pykey = py::long::from_ptr(entry.key as *mut c_void);
-                    if pykey.is_null() {
-                        dict.decref();
-                        return ptr::null_mut();
-                    }
-                    if dict.set_item(pykey, entry.value).failed() {
-                        pykey.decref();
-                        dict.decref();
-                        return ptr::null_mut();
-                    }
-                    pykey.decref();
+            for (address, copy) in self.table.iter() {
+                let key = py::long::from_ptr(address as *mut c_void);
+                if key.is_null() {
+                    dict.decref();
+                    return ptr::null_mut();
+                }
+                let status = dict.set_item(key, copy);
+                key.decref();
+                if status.failed() {
+                    dict.decref();
+                    return ptr::null_mut();
                 }
             }
 
@@ -103,6 +108,7 @@ impl PyMemoObject {
             let mut py_key: *mut PyObject = ptr::null_mut();
             let mut value: *mut PyObject = ptr::null_mut();
             let mut idx: Py_ssize_t = 0;
+            self.changed_from_python = true;
 
             while dict.dict_next(&mut pos, &mut py_key, &mut value) {
                 idx += 1;
@@ -116,14 +122,19 @@ impl PyMemoObject {
                 if key == 0 && !py::err::occurred().is_null() {
                     return -1;
                 }
-                let hash = hash_pointer(key);
-                if self.table.insert_h(key, value, hash) < 0 {
+                if self.table.insert_since(0, key, value).failed() {
                     return -1;
                 }
             }
 
             0
         }
+    }
+
+    #[inline(always)]
+    unsafe fn cannot_hold<T: PyTypeInfo>(&self, object: *mut T) -> bool {
+        let is_held_only_by_caller = unsafe { object.refcount() } == 1;
+        cfg!(not(Py_GIL_DISABLED)) && is_held_only_by_caller && !self.changed_from_python
     }
 }
 
@@ -132,25 +143,51 @@ impl Memo for PyMemoObject {
     const RECALL_CAN_ERROR: bool = false;
 
     #[inline(always)]
-    unsafe fn recall<T: PyTypeInfo>(&mut self, object: *mut T) -> (usize, *mut T) {
-        let key = object as usize;
-        let hash = hash_pointer(key);
-        let found = self.recall_probed(object, &hash);
-        (hash, found)
+    fn may_remember_atomic(&self) -> bool {
+        self.changed_from_python
     }
 
     #[inline(always)]
-    unsafe fn recall_probed<T: PyTypeInfo>(
-        &mut self,
-        object: *mut T,
-        probe: &Self::Probe,
-    ) -> *mut T {
-        let key = object as usize;
-        let found = self.table.lookup_h(key, *probe);
-        if !found.is_null() {
-            unsafe { found.incref() };
+    fn is_indexed(&self) -> bool {
+        self.table.is_indexed()
+    }
+
+    #[inline(always)]
+    unsafe fn probe_if_unknown<T: PyTypeInfo>(&mut self, object: *mut T) -> Option<usize> {
+        unsafe { self.cannot_hold(object) }.then(|| self.table.next_position())
+    }
+
+    #[inline(always)]
+    unsafe fn recall<T: PyTypeInfo>(&mut self, object: *mut T) -> (usize, *mut T) {
+        unsafe {
+            let found = self.table.get(object as usize);
+            if !found.is_null() {
+                found.incref();
+            }
+            (self.table.next_position(), T::cast_unchecked(found))
         }
-        T::cast_unchecked(found)
+    }
+
+    #[inline(always)]
+    unsafe fn recall_indexed<T: PyTypeInfo>(&mut self, object: *mut T) -> (usize, *mut T) {
+        unsafe {
+            let found = self.table.get_indexed(object as usize);
+            if !found.is_null() {
+                found.incref();
+            }
+            (self.table.next_position(), T::cast_unchecked(found))
+        }
+    }
+
+    #[inline(always)]
+    unsafe fn recall_probed<T: PyTypeInfo>(&mut self, object: *mut T, position: &usize) -> *mut T {
+        unsafe {
+            let found = self.table.get_since(*position, object as usize);
+            if !found.is_null() {
+                found.incref();
+            }
+            T::cast_unchecked(found)
+        }
     }
 
     #[inline(always)]
@@ -158,27 +195,26 @@ impl Memo for PyMemoObject {
         &mut self,
         original: *mut T,
         copy: C,
-        probe: &Self::Probe,
+        position: &usize,
     ) -> Status {
-        let key = original as usize;
-        if unlikely(self.table.insert_h(key, copy.into_ptr().cast(), *probe) < 0) {
-            return Status(-1);
+        unsafe {
+            self.keepalive.append(original);
+            self.table
+                .insert_since(*position, original as usize, copy.into_ptr().cast())
         }
-        self.keepalive.append(original);
-        Status(0)
     }
 
     #[cold]
-    unsafe fn forget<T: PyTypeInfo>(&mut self, original: *mut T, probe: &Self::Probe) {
-        let _ = self.table.remove_h(original as usize, *probe);
+    unsafe fn forget<T: PyTypeInfo>(&mut self, original: *mut T, position: &usize) {
+        unsafe { self.table.remove_since(*position, original as usize) };
     }
 
     unsafe fn as_call_arg(&mut self) -> *mut PyObject {
-        std::ptr::from_mut(self).cast()
+        ptr::from_mut(self).cast()
     }
 
     unsafe fn checkpoint(&mut self) -> Option<MemoCheckpoint> {
-        Some(PyMemoObject::checkpoint(self))
+        Some(self.undo_log.len())
     }
 
     unsafe fn as_native_memo(&mut self) -> *mut PyMemoObject {
@@ -188,6 +224,6 @@ impl Memo for PyMemoObject {
 
 impl Drop for PyMemoObject {
     fn drop(&mut self) {
-        self.reset();
+        unsafe { self.reset() };
     }
 }

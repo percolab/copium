@@ -10,13 +10,12 @@ METHODOLOGY:
 
 Challenge:
 ----------
-copium uses a Thread-Local Storage (TLS) growable buffer for the memo table
-that is intentionally retained between deepcopy calls for performance. This
-is NOT a memory leak - it's a deliberate optimization. The buffer:
+copium keeps an idle memo between deepcopy calls for performance. This
+is NOT a memory leak - it's a deliberate optimization. The memo:
 
-1. Grows to accommodate workload (up to COPIUM_MEMO_RETAIN_MAX_SLOTS = 128K slots)
+1. Grows to accommodate workload
 2. Is reused across deepcopy calls (cleared but not freed)
-3. Shrinks back to COPIUM_MEMO_RETAIN_SHRINK_TO (8K slots) when exceeding limits
+3. Keeps up to RETAINED_ENTRY_COUNT entries and RETAINED_SLOT_COUNT slots
 
 Testing Approach:
 -----------------
@@ -31,7 +30,7 @@ We need to verify:
 
 2. **Memory Stability** (no unbounded growth):
    - Run many iterations with varying data
-   - After initial TLS buffer growth, memory should stabilize
+   - After initial memo growth, memory should stabilize
    - Ensures the retention policy prevents unbounded growth
 
 3. **Proper Cleanup**:
@@ -361,8 +360,8 @@ def test_memory_stability_no_unbounded_growth():
     """
     Test that memory doesn't grow unboundedly over many iterations.
 
-    After initial TLS buffer growth, memory should stabilize due to
-    the retention policy (COPIUM_MEMO_RETAIN_MAX_SLOTS).
+    After initial memo growth, memory should stabilize due to
+    the retention policy (RETAINED_ENTRY_COUNT, RETAINED_SLOT_COUNT).
     """
     import tracemalloc
 
@@ -412,7 +411,7 @@ def test_memory_cleanup_after_deepcopy():
     """
     Test that memory is properly cleaned up after deepcopy completes.
 
-    After deepcopy, only the TLS retention buffer should remain,
+    After deepcopy, only the idle memo should remain,
     not the copied objects (unless they're still referenced).
     """
     import tracemalloc
@@ -436,7 +435,7 @@ def test_memory_cleanup_after_deepcopy():
 
     tracemalloc.stop()
 
-    # Some memory will remain (TLS buffer retention), but it should be much less
+    # Some memory will remain (idle memo), but it should be much less
     # than the size of the data we copied. Allow up to 5MB for retention buffer.
     max_retained = 5 * 1024 * 1024  # 5 MB
 
@@ -515,9 +514,9 @@ def test_memo_dict_no_tls_optimization():
 @pytest.mark.memory
 def test_concurrent_deepcopy_memory_isolation():
     """
-    Test that TLS buffers are properly isolated between threads.
+    Test that memos are properly isolated between threads.
 
-    Each thread should have its own TLS buffer, preventing interference.
+    Each running copy should have its own memo, preventing interference.
     This test verifies that concurrent deepcopy operations complete successfully
     without crashes or data corruption due to shared state.
 

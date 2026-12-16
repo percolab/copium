@@ -5,6 +5,8 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 
 use super::native::PyMemoObject;
 use super::pytype::Memo_Type;
+#[cfg(Py_GIL_DISABLED)]
+use super::table::SlotHash;
 use crate::py::{self, PyObjectPtr};
 
 #[cfg(not(Py_GIL_DISABLED))]
@@ -50,7 +52,7 @@ impl IdleSlot {
         static THREAD_MARKER: u8 = 0;
 
         let thread_address = ptr::addr_of!(THREAD_MARKER) as usize;
-        &IDLE_SLOTS[super::table::hash_pointer(thread_address) % IDLE_SLOT_COUNT]
+        &IDLE_SLOTS[SlotHash::new(IDLE_SLOT_COUNT).slot_of(thread_address)]
     }
 
     #[inline(always)]
@@ -73,7 +75,7 @@ unsafe fn new_memo() -> *mut PyMemoObject {
             return ptr::null_mut();
         }
 
-        (*memo).init_in_place();
+        PyMemoObject::init_in_place(memo);
         memo
     }
 }

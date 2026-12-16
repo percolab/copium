@@ -99,7 +99,8 @@ to:
       `types.BuiltinFunctionType`, `types.ModuleType`
 - #### Native memo
     - no time spent on creating extra `int` object for `id(x)`
-    - hash is computed once for lookup and reused to store the copy
+    - with the GIL, objects referenced from a single place are never looked up
+    - the hash table is built only when a lookup needs it, with a hash made for object addresses
     - keepalive is a lightweight vector of pointers instead of a `list`
     - memo object is not tracked in GC, unless stolen in custom `__deepcopy__`
 - #### Native __reduce__ handling
@@ -108,8 +109,8 @@ to:
   
   [What if there's type mismatch?](#pickle-protocol)
 - #### Cached memo
-  Rather than creating a new memo object for each `deepcopy` and discarding it after, copium stores
-  one per thread and reuses it. Referenced objects are cleared, but some amount of memory stays
+  Rather than creating a new memo object for each `deepcopy` and discarding it after, copium keeps
+  an idle one and reuses it. Referenced objects are cleared, but some amount of memory stays
   reserved, avoiding malloc/free overhead for typical workloads. 
 - #### Zero overhead patch on Python 3.12+
   `deepcopy` function object stays the same after patch, only its [

@@ -22,7 +22,27 @@ pub trait Memo: Sized {
 
     const RECALL_CAN_ERROR: bool;
 
+    #[inline(always)]
+    fn may_remember_atomic(&self) -> bool {
+        true
+    }
+
     unsafe fn recall<T: PyTypeInfo>(&mut self, object: *mut T) -> (Self::Probe, *mut T);
+
+    #[inline(always)]
+    fn is_indexed(&self) -> bool {
+        false
+    }
+
+    #[inline(always)]
+    unsafe fn recall_indexed<T: PyTypeInfo>(&mut self, object: *mut T) -> (Self::Probe, *mut T) {
+        self.recall(object)
+    }
+
+    #[inline(always)]
+    unsafe fn probe_if_unknown<T: PyTypeInfo>(&mut self, _object: *mut T) -> Option<Self::Probe> {
+        None
+    }
 
     unsafe fn recall_probed<T: PyTypeInfo>(
         &mut self,
