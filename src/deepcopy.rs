@@ -94,7 +94,7 @@ unsafe fn is_prememo_atomic<M: Memo>(cls: *mut PyTypeObject) -> bool {
 #[inline(always)]
 unsafe fn is_postmemo_atomic<M: Memo>(cls: *mut PyTypeObject) -> bool {
     if !M::RECALL_CAN_ERROR {
-        return cls.is_builtin_immutable() || cls.is_type_subclass() || cls.is_stdlib_immutable();
+        return cls.is_type_subclass() || cls.is_builtin_immutable() || cls.is_stdlib_immutable();
     }
 
     #[cfg(Py_3_14)]
@@ -129,10 +129,6 @@ unsafe fn deepcopy_dispatch<M: Memo>(
             return protect_stack!(set_object.deepcopy(memo, probe));
         }
 
-        if unlikely(is_postmemo_atomic::<M>(object_class)) {
-            return Some(object_pointer.newref());
-        }
-
         if let Some(frozenset_object) =
             PyFrozensetObject::cast_exact(object_pointer, object_class)
         {
@@ -164,6 +160,13 @@ unsafe fn deepcopy_recall<M: Memo>(
         }
         if M::RECALL_CAN_ERROR && unlikely(!py::err::occurred().is_null()) {
             return None;
+        }
+
+        // We don't want to check all uncommon atomic types before the most likely
+        // candidates like builtin containers. Checking issubclass flag is fast enough
+        // to make sure that we won't.
+        if !object_class.is_list_tuple_or_dict_subclass() && is_postmemo_atomic::<M>(object_class) {
+            return Some(object_pointer.newref());
         }
 
         deepcopy_dispatch(object_pointer, object_class, memo, probe)

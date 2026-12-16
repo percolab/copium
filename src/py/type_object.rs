@@ -10,6 +10,7 @@ pub unsafe trait PyTypeObjectPtr {
     unsafe fn is_builtin_immutable(self) -> bool;
     unsafe fn is_stdlib_immutable(self) -> bool;
     unsafe fn is_type_subclass(self) -> bool;
+    unsafe fn is_list_tuple_or_dict_subclass(self) -> bool;
     unsafe fn is_atomic_immutable(self) -> bool;
     unsafe fn is_immutable_collection(self) -> bool;
     unsafe fn ready(self) -> Status;
@@ -49,6 +50,13 @@ unsafe impl PyTypeObjectPtr for *mut PyTypeObject {
     #[inline(always)]
     unsafe fn is_type_subclass(self) -> bool {
         (ffi::tp_flags_of(self) & (Py_TPFLAGS_TYPE_SUBCLASS as c_ulong)) != 0
+    }
+
+    #[inline(always)]
+    unsafe fn is_list_tuple_or_dict_subclass(self) -> bool {
+        const FLAGS: c_ulong =
+            (Py_TPFLAGS_LIST_SUBCLASS | Py_TPFLAGS_TUPLE_SUBCLASS | Py_TPFLAGS_DICT_SUBCLASS) as c_ulong;
+        (ffi::tp_flags_of(self) & FLAGS) != 0
     }
 
     #[inline(always)]
@@ -109,6 +117,13 @@ unsafe impl PyTypeObjectPtr for NonNull<PyTypeObject> {
     #[inline(always)]
     unsafe fn is_type_subclass(self) -> bool {
         (ffi::tp_flags_of(self.as_ptr()) & (Py_TPFLAGS_TYPE_SUBCLASS as c_ulong)) != 0
+    }
+
+    #[inline(always)]
+    unsafe fn is_list_tuple_or_dict_subclass(self) -> bool {
+        const FLAGS: c_ulong =
+            (Py_TPFLAGS_LIST_SUBCLASS | Py_TPFLAGS_TUPLE_SUBCLASS | Py_TPFLAGS_DICT_SUBCLASS) as c_ulong;
+        (ffi::tp_flags_of(self.as_ptr()) & FLAGS) != 0
     }
 
     #[inline(always)]
