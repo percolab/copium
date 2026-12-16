@@ -25,11 +25,11 @@ copium
     <source srcset="https://raw.githubusercontent.com/percolab/copium/b177d428dbb172fa9e22831d32db04c88b04ece1/assets/copium_logo_light_512.png" media="(prefers-color-scheme: light)">
     <img src="https://raw.githubusercontent.com/percolab/copium/b177d428dbb172fa9e22831d32db04c88b04ece1/assets/copium_logo_light_512.png" alt="Copium Logo" width="200" align="left">
   </picture>
-  <a href="https://github.com/percolab/copium/blob/e851aea35c9e139205241c4c96b20db4fbb8a2f1/showcase.ipynb">
+  <a href="https://github.com/percolab/copium/blob/534e5eab834e48162270d35c271325898dac48d5/showcase.ipynb">
     <picture>
-      <source srcset="https://raw.githubusercontent.com/percolab/copium/e851aea35c9e139205241c4c96b20db4fbb8a2f1/assets/chart_dark.svg" media="(prefers-color-scheme: dark)">
-      <source srcset="https://raw.githubusercontent.com/percolab/copium/e851aea35c9e139205241c4c96b20db4fbb8a2f1/assets/chart_light.svg" media="(prefers-color-scheme: light)">
-      <img src="https://raw.githubusercontent.com/percolab/copium/e851aea35c9e139205241c4c96b20db4fbb8a2f1/assets/chart_light.svg" alt="Self-contained IPython showcase" width="500">
+      <source srcset="https://raw.githubusercontent.com/percolab/copium/534e5eab834e48162270d35c271325898dac48d5/assets/chart_dark.svg" media="(prefers-color-scheme: dark)">
+      <source srcset="https://raw.githubusercontent.com/percolab/copium/534e5eab834e48162270d35c271325898dac48d5/assets/chart_light.svg" media="(prefers-color-scheme: light)">
+      <img src="https://raw.githubusercontent.com/percolab/copium/534e5eab834e48162270d35c271325898dac48d5/assets/chart_light.svg" alt="Self-contained IPython showcase" width="500">
     </picture>
   </a>
 
