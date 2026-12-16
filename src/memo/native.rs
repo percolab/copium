@@ -49,6 +49,17 @@ impl PyMemoObject {
         unsafe { mem::replace(&mut self.dict_proxy, ptr::null_mut()).decref_nullable() };
     }
 
+    #[cold]
+    pub(super) unsafe fn release_unused_proxy(memo: *mut Self) {
+        unsafe {
+            let proxy = (*memo).dict_proxy;
+            let is_held_only_by_caller_and_proxy = memo.refcount() == 2;
+            if is_held_only_by_caller_and_proxy && !proxy.is_null() && proxy.refcount() == 1 {
+                (*memo).release_proxy();
+            }
+        }
+    }
+
     pub(super) fn release_originals(&mut self) {
         self.changed_from_python = true;
         self.keepalive.clear();

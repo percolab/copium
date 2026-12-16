@@ -1,5 +1,5 @@
 use std::ffi::c_void;
-use std::hint::likely;
+use std::hint::{likely, unlikely};
 use std::ptr;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
@@ -94,6 +94,9 @@ pub unsafe fn acquire_memo() -> *mut PyMemoObject {
 #[inline(always)]
 pub unsafe fn release_memo(memo: *mut PyMemoObject) {
     unsafe {
+        if unlikely(memo.refcount() != 1) {
+            PyMemoObject::release_unused_proxy(memo);
+        }
         if likely(memo.refcount() == 1) {
             (*memo).reset();
             if likely(IdleSlot::of_current_thread().put(memo)) {
