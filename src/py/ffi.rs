@@ -20,11 +20,26 @@ pub use pyo3_ffi::{
 };
 use pyo3_ffi::{PyDict_SetItem, Py_DECREF, Py_SIZE, Py_TPFLAGS_LIST_SUBCLASS};
 
+macro_rules! extern_python {
+    (@link [$($dll:literal)*] $items:tt) => {
+        $(#[cfg_attr(python_dll = $dll, link(name = $dll, kind = "raw-dylib"))])*
+        extern "C" $items
+    };
+    ($($items:tt)*) => {
+        extern_python! {
+            @link [
+                "python310" "python311" "python312" "python313"
+                "python314" "python314t" "python315" "python315t"
+            ]
+            { $($items)* }
+        }
+    };
+}
+
 #[cfg(all(Py_3_14, Py_GIL_DISABLED))]
 pub use pyo3_ffi::{Py_MOD_GIL_NOT_USED, Py_mod_gil};
 
-#[cfg_attr(windows, link(name = "pythonXY"))]
-extern "C" {
+extern_python! {
     pub static mut PyMethod_Type: PyTypeObject;
     pub static mut _PyNone_Type: PyTypeObject;
     pub static mut _PyNotImplemented_Type: PyTypeObject;
@@ -51,13 +66,11 @@ pub unsafe fn PyMethod_GET_SELF(method_object: *mut PyObject) -> *mut PyObject {
     unsafe { (*(method_object as *mut PyMethodObject)).im_self }
 }
 
-#[cfg_attr(windows, link(name = "pythonXY"))]
-extern "C" {
+extern_python! {
     pub fn PyMethod_New(function: *mut PyObject, self_object: *mut PyObject) -> *mut PyObject;
 }
 
-#[cfg_attr(windows, link(name = "pythonXY"))]
-extern "C" {
+extern_python! {
     pub fn PyErr_Format(exception: *mut PyObject, format: *const c_char, ...) -> *mut PyObject;
     pub fn PyUnicode_FromFormat(format: *const c_char, ...) -> *mut PyObject;
     pub fn PySequence_Fast(object: *mut PyObject, message: *const c_char) -> *mut PyObject;
@@ -77,7 +90,7 @@ extern "C" {
     pub fn PyVectorcall_Function(callable: *mut PyObject) -> Option<vectorcallfunc>;
 }
 
-extern "C" {
+extern_python! {
     pub fn _PyDict_NewPresized(minused: Py_ssize_t) -> *mut PyObject;
     pub fn _PySet_NextEntry(
         set: *mut PyObject,
@@ -88,7 +101,7 @@ extern "C" {
 }
 
 #[cfg(Py_3_13)]
-extern "C" {
+extern_python! {
     pub fn _PyDict_SetItem_Take2(
         dictionary: *mut PyObject,
         key: *mut PyObject,
@@ -112,7 +125,7 @@ pub unsafe fn _PyDict_SetItem_Take2(
 }
 
 #[cfg(any(Py_3_13, Py_3_14))]
-extern "C" {
+extern_python! {
     pub fn PyObject_GetOptionalAttr(
         object: *mut PyObject,
         name: *mut PyObject,
@@ -121,7 +134,7 @@ extern "C" {
 }
 
 #[cfg(not(any(Py_3_13, Py_3_14)))]
-extern "C" {
+extern_python! {
     fn _PyObject_LookupAttr(
         object: *mut PyObject,
         name: *mut PyObject,
@@ -140,7 +153,7 @@ pub unsafe fn PyObject_GetOptionalAttr(
 }
 
 #[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
-extern "C" {
+extern_python! {
     pub fn PyDict_AddWatcher(
         callback: Option<
             unsafe extern "C" fn(
@@ -157,7 +170,7 @@ extern "C" {
 }
 
 #[cfg(all(Py_3_14, Py_GIL_DISABLED))]
-extern "C" {
+extern_python! {
     pub fn PyIter_NextItem(iterator: *mut PyObject, item: *mut *mut PyObject) -> i32;
 }
 

@@ -17,6 +17,8 @@ pub mod err;
 pub mod eval;
 pub mod ffi;
 pub mod frame;
+#[cfg(Py_3_15)]
+pub mod frozendict;
 pub mod gc;
 pub mod list;
 pub mod long;
@@ -36,6 +38,8 @@ pub use capsule::PyCapsulePtr;
 pub use dict::PyMapPtr;
 pub use ffi::*;
 pub use frame::PyFramePtr;
+#[cfg(Py_3_15)]
+pub use frozendict::PyFrozenDictPtr;
 pub use list::PyMutSeqPtr;
 pub use long::PyLongPtr;
 pub use method::PyBoundMethodPtr;
@@ -105,6 +109,9 @@ macro_rules! pytype {
 
 pub struct PyFrozensetObject;
 
+#[cfg(Py_3_15)]
+pub struct PyFrozenDictObject;
+
 pytype! {
     PyObject => PyBaseObject_Type,
     PyUnicodeObject => PyUnicode_Type,
@@ -121,6 +128,11 @@ pytype! {
     PyCodeObject => PyCode_Type,
     PyFrameObject => PyFrame_Type,
     PyTypeObject => PyType_Type,
+}
+
+#[cfg(Py_3_15)]
+pytype! {
+    PyFrozenDictObject => pyo3_ffi::PyFrozenDict_Type,
 }
 
 #[allow(non_upper_case_globals)]

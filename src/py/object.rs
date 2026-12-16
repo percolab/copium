@@ -539,3 +539,16 @@ unsafe impl<T: PyTypeInfo> PyObjectSlotPtr for *mut *mut T {
         old_value.decref_nullable();
     }
 }
+
+#[cfg(Py_3_15)]
+#[inline(always)]
+pub unsafe fn get_item_if_contained<C: IntoPyPtr, K: IntoPyPtr>(
+    container: C,
+    key: K,
+) -> *mut PyObject {
+    let (container, key) = (container.into_ptr(), key.into_ptr());
+    if pyo3_ffi::PySequence_Contains(container, key) <= 0 {
+        return std::ptr::null_mut();
+    }
+    pyo3_ffi::PyObject_GetItem(container, key)
+}

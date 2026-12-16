@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2025-present Arseny Boykov (Bobronium) <mail@bobronium.me>
 #
 # SPDX-License-Identifier: MIT
+import copy as stdlib_copy
 import re
 import sys
 from types import MappingProxyType
@@ -67,17 +68,11 @@ def test_copy_errors() -> None:
         class CustomClass:
             pass
 
-        with pytest.raises(AttributeError, match=r"'list' object has no attribute 'get'"):
-            assert_never(copium.deepcopy([1, 2, 3], memo=[]))
-
-        with pytest.raises(AttributeError, match=r"'str' object has no attribute 'get'"):
-            assert_never(copium.deepcopy([1, 2, 3], memo="string"))
-
-        with pytest.raises(AttributeError, match=r"'int' object has no attribute 'get'"):
-            assert_never(copium.deepcopy([1, 2, 3], memo=42))
-
-        with pytest.raises(AttributeError, match=r"'CustomClass' object has no attribute 'get'"):
-            assert_never(copium.deepcopy([1, 2, 3], memo=CustomClass()))
+        for memo in ([], "string", 42, CustomClass()):
+            with pytest.raises(Exception) as expected:
+                stdlib_copy.deepcopy([1, 2, 3], memo)
+            with pytest.raises(expected.type, match=re.escape(str(expected.value))):
+                copium.deepcopy([1, 2, 3], memo=memo)
 
         with pytest.raises(
             TypeError, match=r"'mappingproxy' object does not support item assignment"

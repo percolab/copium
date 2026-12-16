@@ -81,6 +81,7 @@ macro_rules! call_function_obj_args {
     }};
 }
 
+#[cfg(not(Py_3_15))]
 macro_rules! call_method_obj_args {
     ($callable:expr, $name:expr $(, $argument:expr )* $(,)?) => {{
         #[allow(unused_unsafe)]
@@ -97,4 +98,5 @@ macro_rules! call_method_obj_args {
 }
 
 pub(crate) use call_function_obj_args as function_obj_args;
+#[cfg(not(Py_3_15))]
 pub(crate) use call_method_obj_args as method_obj_args;
