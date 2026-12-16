@@ -5,7 +5,6 @@
 
 use crate::memo::{Memo_Type, PyMemoObject};
 use std::ptr;
-use std::ptr::addr_of_mut;
 use std::ptr::NonNull;
 
 pub mod boolean;

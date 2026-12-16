@@ -1,6 +1,5 @@
 use pyo3_ffi::*;
 use std::ffi::CStr;
-use std::os::raw::c_int;
 
 use super::{PyTypeInfo, Status};
 
@@ -69,11 +68,6 @@ pub unsafe fn normalize(
     unsafe {
         pyo3_ffi::PyErr_NormalizeException(type_pointer, value, traceback);
     }
-}
-
-#[inline(always)]
-pub unsafe fn matches<E: PyTypeInfo, A: PyTypeInfo>(error: *mut E, against: *mut A) -> bool {
-    pyo3_ffi::PyErr_GivenExceptionMatches(error as *mut PyObject, against as *mut PyObject) != 0
 }
 
 #[inline(always)]
