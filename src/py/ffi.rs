@@ -152,28 +152,6 @@ pub unsafe fn PyObject_GetOptionalAttr(
     unsafe { _PyObject_LookupAttr(object, name, result) }
 }
 
-#[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
-extern_python! {
-    pub fn PyDict_AddWatcher(
-        callback: Option<
-            unsafe extern "C" fn(
-                event: i32,
-                dict: *mut PyObject,
-                key: *mut PyObject,
-                new_value: *mut PyObject,
-            ) -> i32,
-        >,
-    ) -> i32;
-    pub fn PyDict_ClearWatcher(watcher_id: i32) -> i32;
-    pub fn PyDict_Watch(watcher_id: i32, dict: *mut PyObject) -> i32;
-    pub fn PyDict_Unwatch(watcher_id: i32, dict: *mut PyObject) -> i32;
-}
-
-#[cfg(all(Py_3_14, Py_GIL_DISABLED))]
-extern_python! {
-    pub fn PyIter_NextItem(iterator: *mut PyObject, item: *mut *mut PyObject) -> i32;
-}
-
 #[inline(always)]
 pub unsafe fn PySequence_Fast_GET_SIZE(object: *mut PyObject) -> Py_ssize_t {
     unsafe { Py_SIZE(object) }

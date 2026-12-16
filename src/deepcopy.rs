@@ -2,7 +2,7 @@ use std::hint::{likely, unlikely};
 use std::ptr;
 use std::ptr::NonNull;
 
-use crate::dict_iter::DictIterGuard;
+use crate::dict_iter::DictIter;
 use crate::memo::Memo;
 use crate::py::{self, *};
 use crate::py_str;
@@ -318,20 +318,12 @@ impl PyDeepCopy for *mut PyDictObject {
                 return None;
             }
 
-            let mut guard = DictIterGuard::new(self);
-            guard.activate();
-            let mut key: *mut PyObject = ptr::null_mut();
-            let mut value: *mut PyObject = ptr::null_mut();
-
-            loop {
-                let Some(has_item) = guard.next(&mut key, &mut value) else {
+            for item in DictIter::over(self) {
+                let Some((key, value)) = item else {
                     memo.forget(self, &probe);
                     copied.decref();
                     return None;
                 };
-                if !has_item {
-                    break;
-                }
 
                 let Some(key_copy) = deepcopy(Donated(key), memo) else {
                     value.decref();

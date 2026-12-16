@@ -1,468 +1,88 @@
-use crate::py::{self, *};
-#[cfg(Py_GIL_DISABLED)]
-use crate::{py_cache_typed, py_obj};
-use std::hint::{likely, unlikely};
+use std::hint::unlikely;
 use std::ptr;
-#[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
-static mut G_DICT_WATCHER_ID: i32 = -1;
 
-#[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
-static mut G_DICT_WATCHER_REGISTERED: bool = false;
+use crate::py::{self, *};
 
-#[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
-static mut G_GUARD_LIST_HEAD: *mut DictIterGuard = ptr::null_mut();
-
-#[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
-unsafe fn dict_watch_count(dict: *mut PyDictObject) -> i32 {
-    let mut count = 0;
-    let mut cur = unsafe { G_GUARD_LIST_HEAD };
-    while !cur.is_null() {
-        if likely(unsafe { (*cur).dict == dict }) {
-            count += 1;
-        }
-        cur = unsafe { (*cur).next };
-    }
-    count
-}
-
-#[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
-unsafe extern "C" fn copium_dict_watcher_cb(
-    _event: i32,
-    dict: *mut PyObject,
-    _key: *mut PyObject,
-    _new_value: *mut PyObject,
-) -> i32 {
-    let dict = unsafe { PyDictObject::cast_unchecked(dict) };
-    let mut cur_guard = unsafe { G_GUARD_LIST_HEAD };
-    while !cur_guard.is_null() {
-        let guard = unsafe { &mut *cur_guard };
-        if likely(guard.dict == dict) {
-            let cur = unsafe { dict.size() };
-            if unlikely(cur >= 0 && cur != guard.size0) {
-                guard.size_changed = true;
-            }
-            guard.mutated = true;
-        }
-        cur_guard = guard.next;
-    }
-    0
-}
-
-#[cfg(not(Py_3_14))]
-#[repr(C)]
-struct PyDictObjectCompat {
-    ob_base: PyObject,
-    ma_used: Py_ssize_t,
-    ma_version_tag: u64,
-}
-
-#[cfg(not(Py_3_14))]
-#[inline(always)]
-unsafe fn dict_version_tag(dict: *mut PyDictObject) -> u64 {
-    unsafe { (*(dict.cast::<PyDictObjectCompat>())).ma_version_tag }
-}
-
-#[cfg(not(Py_3_14))]
-#[inline(always)]
-unsafe fn dict_used(dict: *mut PyDictObject) -> Py_ssize_t {
-    unsafe { (*(dict.cast::<PyDictObjectCompat>())).ma_used }
-}
-
-pub struct DictIterGuard {
-    #[cfg(any(not(Py_3_14), all(Py_3_14, not(Py_GIL_DISABLED))))]
+/// https://github.com/python/cpython/blob/v3.15.3/Objects/dictobject.c#L5989
+///
+/// ```ignore
+/// for item in DictIter::over(dict) {
+///     let Some((key, value)) = item else {
+///         return None;
+///     };
+/// }
+/// ```
+pub struct DictIter {
     dict: *mut PyDictObject,
-
-    #[cfg(any(not(Py_3_14), all(Py_3_14, not(Py_GIL_DISABLED))))]
-    pos: Py_ssize_t,
-
-    #[cfg(not(Py_3_14))]
-    ver0: u64,
-
-    #[cfg(not(Py_3_14))]
-    used0: Py_ssize_t,
-
-    #[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
-    size0: Py_ssize_t,
-
-    #[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
-    mutated: bool,
-
-    #[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
-    size_changed: bool,
-
-    #[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
-    prev: *mut DictIterGuard,
-
-    #[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
-    next: *mut DictIterGuard,
-
-    #[cfg(all(Py_3_14, Py_GIL_DISABLED))]
-    it: *mut PyObject,
-
-    #[cfg(Py_3_14)]
-    active: bool,
+    position: Py_ssize_t,
+    size: Py_ssize_t,
+    remaining: Py_ssize_t,
 }
 
-impl DictIterGuard {
-    #[cfg(all(Py_3_14, Py_GIL_DISABLED))]
+enum Step {
+    Item(*mut PyObject, *mut PyObject),
+    Finished,
+    SizeChanged,
+    KeysChanged,
+}
+
+impl DictIter {
     #[inline(always)]
-    fn cached_dict_items_vc() -> vectorcallfunc {
-        py_cache_typed!(vectorcallfunc, {
-            match py_obj!("dict.items").vectorcall_function() {
-                Some(f) => Some(f),
-                None => {
-                    py::err::set_string(
-                        PyExc_TypeError,
-                        crate::cstr!("copium: dict.items has no vectorcall"),
-                    );
-                    None
-                }
-            }
-        })
-    }
-
-    #[cfg(all(Py_3_14, Py_GIL_DISABLED))]
-    unsafe fn new_dict_items_iterator(dict: *mut PyDictObject) -> *mut PyObject {
-        unsafe {
-            let arguments = [dict.cast()];
-            let dict_items_view = (Self::cached_dict_items_vc())(
-                py_obj!("dict.items"),
-                arguments.as_ptr(),
-                1,
-                ptr::null_mut(),
-            );
-            if unlikely(dict_items_view.is_null()) {
-                return ptr::null_mut();
-            }
-
-            let iterator = dict_items_view.get_iter();
-            dict_items_view.decref();
-            iterator
+    pub unsafe fn over(dict: *mut PyDictObject) -> Self {
+        let size = dict.len();
+        Self {
+            dict,
+            position: 0,
+            size,
+            remaining: size,
         }
     }
 
     #[inline(always)]
-    pub unsafe fn new(dict: *mut PyDictObject) -> Self {
-        #[cfg(not(Py_3_14))]
-        unsafe {
-            Self {
-                dict,
-                pos: 0,
-                ver0: dict_version_tag(dict),
-                used0: dict_used(dict),
-            }
+    unsafe fn step(&mut self) -> Step {
+        if unlikely((*self.dict).ma_used != self.size) {
+            return Step::SizeChanged;
         }
 
-        #[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
-        unsafe {
-            Self {
-                dict: dict as _,
-                pos: 0,
-                size0: dict.size(),
-                mutated: false,
-                size_changed: false,
-                prev: ptr::null_mut(),
-                next: ptr::null_mut(),
-                active: false,
-            }
+        let mut position = self.position;
+        let mut key: *mut PyObject = ptr::null_mut();
+        let mut value: *mut PyObject = ptr::null_mut();
+        if !self.dict.dict_next(&mut position, &mut key, &mut value) {
+            return Step::Finished;
+        }
+        if unlikely(self.remaining == 0) {
+            return Step::KeysChanged;
         }
 
-        #[cfg(all(Py_3_14, Py_GIL_DISABLED))]
-        unsafe {
-            Self {
-                it: Self::new_dict_items_iterator(dict),
-                active: true,
-            }
-        }
+        self.position = position;
+        self.remaining -= 1;
+        key.incref();
+        value.incref();
+        Step::Item(key, value)
     }
+}
+
+impl Iterator for DictIter {
+    type Item = Option<(*mut PyObject, *mut PyObject)>;
 
     #[inline(always)]
-    pub unsafe fn activate(&mut self) {
-        #[cfg(not(Py_3_14))]
-        {
-            let _ = self;
-        }
-
-        #[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
-        unsafe {
-            if likely(!self.active) {
-                self.active = true;
-                self.register_watch();
-            }
-        }
-
-        #[cfg(all(Py_3_14, Py_GIL_DISABLED))]
-        {
-            let _ = self;
-        }
-    }
-
-    #[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
-    unsafe fn register_watch(&mut self) {
-        let self_ptr = self as *mut Self;
-
-        let need_watch = unsafe { dict_watch_count(self.dict) == 0 };
-
-        self.next = unsafe { G_GUARD_LIST_HEAD };
-        if unlikely(!unsafe { G_GUARD_LIST_HEAD }.is_null()) {
-            unsafe {
-                (*G_GUARD_LIST_HEAD).prev = self_ptr;
-            }
-        }
-        unsafe {
-            G_GUARD_LIST_HEAD = self_ptr;
-        }
-
-        if unlikely(need_watch && unsafe { G_DICT_WATCHER_REGISTERED }) {
-            let _ = unsafe { self.dict.watch(G_DICT_WATCHER_ID) };
-        }
-    }
-
-    #[inline(always)]
-    pub unsafe fn cleanup(&mut self) {
-        #[cfg(not(Py_3_14))]
-        {
-            let _ = self;
-        }
-
-        #[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
-        unsafe {
-            if unlikely(!self.active) {
-                return;
-            }
-
-            self.active = false;
-            let dict = self.dict;
-
-            if likely(!self.prev.is_null()) {
-                (*self.prev).next = self.next;
-            } else {
-                G_GUARD_LIST_HEAD = self.next;
-            }
-            if likely(!self.next.is_null()) {
-                (*self.next).prev = self.prev;
-            }
-
-            let need_unwatch = dict_watch_count(dict) == 0;
-            if unlikely(need_unwatch && G_DICT_WATCHER_REGISTERED) {
-                let _ = dict.unwatch(G_DICT_WATCHER_ID);
-            }
-
-            self.prev = ptr::null_mut();
-            self.next = ptr::null_mut();
-        }
-
-        #[cfg(all(Py_3_14, Py_GIL_DISABLED))]
-        unsafe {
-            if unlikely(!self.active) {
-                return;
-            }
-            self.active = false;
-            if likely(!self.it.is_null()) {
-                self.it.decref();
-                self.it = ptr::null_mut();
-            }
-        }
-    }
-
-    /// Returns `Some(true)` if yielded, `Some(false)` if exhausted, and `None` on error.
-    #[inline(always)]
-    pub unsafe fn next(
-        &mut self,
-        key: &mut *mut PyObject,
-        value: &mut *mut PyObject,
-    ) -> Option<bool> {
-        *key = ptr::null_mut();
-        *value = ptr::null_mut();
-
-        #[cfg(not(Py_3_14))]
-        unsafe {
-            let mut k: *mut PyObject = ptr::null_mut();
-            let mut v: *mut PyObject = ptr::null_mut();
-
-            if likely(self.dict.dict_next(&mut self.pos, &mut k, &mut v)) {
-                let ver_now = dict_version_tag(self.dict);
-                if unlikely(ver_now != self.ver0) {
-                    let used_now = dict_used(self.dict);
-                    if unlikely(used_now != self.used0) {
-                        py::err::set_string(
-                            PyExc_RuntimeError,
-                            crate::cstr!("dictionary changed size during iteration"),
-                        );
-                    } else {
-                        py::err::set_string(
-                            PyExc_RuntimeError,
-                            crate::cstr!("dictionary keys changed during iteration"),
-                        );
-                    }
-                    return None;
-                }
-
-                k.incref();
-                v.incref();
-                *key = k;
-                *value = v;
-                return Some(true);
-            }
-
-            Some(false)
-        }
-
-        #[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
-        unsafe {
-            let mut k: *mut PyObject = ptr::null_mut();
-            let mut v: *mut PyObject = ptr::null_mut();
-
-            if likely(self.dict.dict_next(&mut self.pos, &mut k, &mut v)) {
-                if unlikely(self.mutated) {
-                    let cur = self.dict.size();
-                    let size_changed_now = if likely(cur >= 0) {
-                        cur != self.size0
-                    } else {
-                        self.size_changed
-                    };
-
-                    py::err::set_string(
-                        PyExc_RuntimeError,
-                        if unlikely(size_changed_now) {
-                            crate::cstr!("dictionary changed size during iteration")
-                        } else {
-                            crate::cstr!("dictionary keys changed during iteration")
-                        },
-                    );
-                    self.cleanup();
-                    return None;
-                }
-
-                k.incref();
-                v.incref();
-                *key = k;
-                *value = v;
-                return Some(true);
-            }
-
-            if unlikely(self.mutated) {
-                let cur = self.dict.size();
-                let size_changed_now = if likely(cur >= 0) {
-                    cur != self.size0
-                } else {
-                    self.size_changed
-                };
-
-                py::err::set_string(
-                    PyExc_RuntimeError,
-                    if unlikely(size_changed_now) {
-                        crate::cstr!("dictionary changed size during iteration")
-                    } else {
-                        crate::cstr!("dictionary keys changed during iteration")
-                    },
-                );
-                self.cleanup();
-                return None;
-            }
-
-            self.cleanup();
-            Some(false)
-        }
-
-        #[cfg(all(Py_3_14, Py_GIL_DISABLED))]
-        unsafe {
-            if unlikely(self.it.is_null()) {
-                return None;
-            }
-
-            let mut item: *mut PyObject = ptr::null_mut();
-            let result = self.it.iter_next_item(&mut item);
-
-            if unlikely(result != 1) {
-                self.cleanup();
-                return if result < 0 { None } else { Some(false) };
-            }
-
-            if unlikely(item.is_null() || !item.is_tuple()) {
-                item.decref_nullable();
-                py::err::set_string(
-                    PyExc_RuntimeError,
-                    crate::cstr!("dict.items() iterator returned non-pair item"),
-                );
-                self.cleanup();
-                return None;
-            }
-            let item_tuple = PyTupleObject::cast_unchecked(item);
-            if unlikely(item_tuple.length() != 2) {
-                item.decref();
-                py::err::set_string(
-                    PyExc_RuntimeError,
-                    crate::cstr!("dict.items() iterator returned non-pair item"),
-                );
-                self.cleanup();
-                return None;
-            }
-
-            *key = item_tuple.get_borrowed_unchecked(0).newref().into_ptr();
-            *value = item_tuple.get_borrowed_unchecked(1).newref().into_ptr();
-            item.decref();
-            Some(true)
+    fn next(&mut self) -> Option<Self::Item> {
+        match py::critical_section::enter(self.dict, || unsafe { self.step() }) {
+            Step::Item(key, value) => Some(Some((key, value))),
+            Step::Finished => None,
+            Step::SizeChanged => Some(raise(crate::cstr!(
+                "dictionary changed size during iteration"
+            ))),
+            Step::KeysChanged => Some(raise(crate::cstr!(
+                "dictionary keys changed during iteration"
+            ))),
         }
     }
 }
 
-impl Drop for DictIterGuard {
-    fn drop(&mut self) {
-        unsafe {
-            self.cleanup();
-        }
-    }
-}
-
-#[cfg(not(Py_3_14))]
-#[inline(always)]
-pub unsafe fn dict_iter_module_init() -> i32 {
-    0
-}
-
-#[cfg(not(Py_3_14))]
-#[inline(always)]
-pub unsafe fn dict_iter_module_cleanup() {}
-
-#[cfg(all(Py_3_14, Py_GIL_DISABLED))]
-#[inline(always)]
-pub unsafe fn dict_iter_module_init() -> i32 {
-    0
-}
-
-#[cfg(all(Py_3_14, Py_GIL_DISABLED))]
-#[inline(always)]
-pub unsafe fn dict_iter_module_cleanup() {}
-
-#[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
-pub unsafe fn dict_iter_module_init() -> i32 {
-    if likely(unsafe { !G_DICT_WATCHER_REGISTERED }) {
-        let watcher_id = unsafe { py::dict::add_watcher(Some(copium_dict_watcher_cb)) };
-        if unlikely(watcher_id < 0) {
-            return -1;
-        }
-
-        unsafe {
-            G_DICT_WATCHER_ID = watcher_id;
-            G_DICT_WATCHER_REGISTERED = true;
-        }
-    }
-
-    0
-}
-
-#[cfg(all(Py_3_14, not(Py_GIL_DISABLED)))]
-pub unsafe fn dict_iter_module_cleanup() {
-    if likely(unsafe { G_DICT_WATCHER_REGISTERED }) {
-        unsafe { py::dict::clear_watcher(G_DICT_WATCHER_ID) };
-        unsafe {
-            G_DICT_WATCHER_REGISTERED = false;
-            G_DICT_WATCHER_ID = -1;
-        }
-    }
-
-    unsafe {
-        G_GUARD_LIST_HEAD = ptr::null_mut();
-    }
+#[cold]
+#[inline(never)]
+fn raise<T>(message: &std::ffi::CStr) -> Option<T> {
+    unsafe { py::err::set_string(PyExc_RuntimeError, message) };
+    None
 }
