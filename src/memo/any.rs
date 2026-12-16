@@ -2,11 +2,30 @@ use std::ptr;
 
 use super::Memo;
 use crate::py::{self, *};
+#[cfg(not(Py_3_15))]
 use crate::{py_cache, py_eval, py_str};
 
 pub struct AnyMemo {
     pub object: *mut PyObject,
     keepalive: *mut PyListObject,
+}
+
+#[cfg(Py_3_15)]
+unsafe fn look_up(memo: *mut PyObject, key: *mut PyLongObject) -> *mut PyObject {
+    py::object::get_item_if_contained(memo, key)
+}
+
+#[cfg(not(Py_3_15))]
+unsafe fn look_up(memo: *mut PyObject, key: *mut PyLongObject) -> *mut PyObject {
+    unsafe {
+        let missing = py_cache!(py_eval!("object()"));
+        let found = py::call::method_obj_args!(memo, py_str!("get"), key, missing,);
+        if found != missing {
+            return found;
+        }
+        found.decref();
+        ptr::null_mut()
+    }
 }
 
 impl AnyMemo {
@@ -23,20 +42,18 @@ impl AnyMemo {
                 return 0;
             }
 
-            let sentinel = py_cache!(py_eval!("object()"));
             let pykey = self.object.id();
             if pykey.is_null() {
                 return -1;
             }
 
-            let existing =
-                py::call::method_obj_args!(self.object, py_str!("get"), pykey, sentinel,);
-            if existing.is_null() {
+            let existing = look_up(self.object, pykey);
+            if existing.is_null() && !py::err::occurred().is_null() {
                 pykey.decref();
                 return -1;
             }
 
-            if existing != sentinel {
+            if !existing.is_null() {
                 if !existing.is_list() {
                     existing.decref();
                     pykey.decref();
@@ -51,8 +68,6 @@ impl AnyMemo {
                 pykey.decref();
                 return 0;
             }
-
-            existing.decref();
 
             let Some(list) = py::list::new(0) else {
                 pykey.decref();
@@ -78,23 +93,13 @@ impl Memo for AnyMemo {
 
     unsafe fn recall<T: PyTypeInfo>(&mut self, object: *mut T) -> ((), *mut T) {
         unsafe {
-            let sentinel = py_cache!(py_eval!("object()"));
             let pykey = object.id();
             if pykey.is_null() {
                 return ((), ptr::null_mut());
             }
 
-            let found = py::call::method_obj_args!(self.object, py_str!("get"), pykey, sentinel,);
+            let found = look_up(self.object, pykey);
             pykey.decref();
-
-            if found.is_null() {
-                return ((), ptr::null_mut());
-            }
-            if found == sentinel {
-                found.decref();
-                return ((), ptr::null_mut());
-            }
-
             ((), T::cast_unchecked(found))
         }
     }
