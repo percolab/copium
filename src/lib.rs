@@ -148,12 +148,12 @@ pub(crate) unsafe extern "C" fn py_deepcopy(
             }
 
             if likely(STATE.memo_mode == MemoMode::Native) {
-                let (pm, is_tss) = memo::get_memo();
-                if unlikely(pm.is_null()) {
+                let memo = memo::acquire_memo();
+                if unlikely(memo.is_null()) {
                     return ptr::null_mut();
                 }
-                let result = deepcopy::deepcopy(Borrowed(obj), &mut *pm);
-                memo::cleanup_memo(pm, is_tss);
+                let result = deepcopy::deepcopy(Borrowed(obj), &mut *memo);
+                memo::release_memo(memo);
                 return result.into_raw();
             }
 

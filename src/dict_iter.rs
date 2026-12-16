@@ -56,8 +56,11 @@ impl DictIter {
 
         self.position = position;
         self.remaining -= 1;
-        key.incref();
-        value.incref();
+        #[cfg(Py_GIL_DISABLED)]
+        {
+            key.incref();
+            value.incref();
+        }
         Step::Item(key, value)
     }
 }

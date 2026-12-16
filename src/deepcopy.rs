@@ -91,7 +91,7 @@ unsafe fn is_prememo_atomic<M: Memo>(cls: *mut PyTypeObject) -> bool {
     }
 }
 
-#[inline(always)]
+#[inline(never)]
 unsafe fn is_postmemo_atomic<M: Memo>(cls: *mut PyTypeObject) -> bool {
     if !M::RECALL_CAN_ERROR {
         return cls.is_type_subclass() || cls.is_builtin_immutable() || cls.is_stdlib_immutable();
@@ -116,6 +116,23 @@ unsafe fn deepcopy_dispatch<M: Memo>(
     probe: M::Probe,
 ) -> PyResult {
     unsafe {
+        #[cfg(not(Py_GIL_DISABLED))]
+        object_pointer.incref();
+        let result = deepcopy_by_class(object_pointer, object_class, memo, probe);
+        #[cfg(not(Py_GIL_DISABLED))]
+        object_pointer.decref();
+        result
+    }
+}
+
+#[inline(always)]
+unsafe fn deepcopy_by_class<M: Memo>(
+    object_pointer: *mut PyObject,
+    object_class: *mut PyTypeObject,
+    memo: &mut M,
+    probe: M::Probe,
+) -> PyResult {
+    unsafe {
         if let Some(tuple_object) = PyTupleObject::cast_exact(object_pointer, object_class) {
             return protect_stack!(tuple_object.deepcopy(memo, probe));
         }
@@ -129,8 +146,7 @@ unsafe fn deepcopy_dispatch<M: Memo>(
             return protect_stack!(set_object.deepcopy(memo, probe));
         }
 
-        if let Some(frozenset_object) =
-            PyFrozensetObject::cast_exact(object_pointer, object_class)
+        if let Some(frozenset_object) = PyFrozensetObject::cast_exact(object_pointer, object_class)
         {
             return protect_stack!(frozenset_object.deepcopy(memo, probe));
         }
@@ -140,8 +156,7 @@ unsafe fn deepcopy_dispatch<M: Memo>(
         {
             return protect_stack!(frozendict_object.deepcopy(memo, probe));
         }
-        if let Some(byte_array_object) =
-            PyByteArrayObject::cast_exact(object_pointer, object_class)
+        if let Some(byte_array_object) = PyByteArrayObject::cast_exact(object_pointer, object_class)
         {
             return byte_array_object.deepcopy(memo, probe);
         }
@@ -154,28 +169,63 @@ unsafe fn deepcopy_dispatch<M: Memo>(
 }
 
 #[inline(always)]
-unsafe fn deepcopy_recall<M: Memo>(
+unsafe fn deepcopy_unless_found<M: Memo>(
+    (probe, found): (M::Probe, *mut PyObject),
     object_pointer: *mut PyObject,
     object_class: *mut PyTypeObject,
+    is_atomic: bool,
     memo: &mut M,
 ) -> PyResult {
     unsafe {
-        let (probe, found) = memo.recall(object_pointer);
         if !found.is_null() {
             return Some(NonNull::new_unchecked(found));
         }
         if M::RECALL_CAN_ERROR && unlikely(!py::err::occurred().is_null()) {
             return None;
         }
-
-        // We don't want to check all uncommon atomic types before the most likely
-        // candidates like builtin containers. Checking issubclass flag is fast enough
-        // to make sure that we won't.
-        if !object_class.is_list_tuple_or_dict_subclass() && is_postmemo_atomic::<M>(object_class) {
+        if is_atomic {
             return Some(object_pointer.newref());
         }
-
         deepcopy_dispatch(object_pointer, object_class, memo, probe)
+    }
+}
+
+#[inline(never)]
+unsafe fn deepcopy_recall<M: Memo>(
+    object_pointer: *mut PyObject,
+    object_class: *mut PyTypeObject,
+    is_atomic: bool,
+    memo: &mut M,
+) -> PyResult {
+    unsafe {
+        if let Some(probe) = memo.probe_if_unknown(object_pointer) {
+            return deepcopy_dispatch(object_pointer, object_class, memo, probe);
+        }
+        if !memo.is_indexed() {
+            return deepcopy_recall_unindexed(object_pointer, object_class, is_atomic, memo);
+        }
+        let recalled = memo.recall_indexed(object_pointer);
+        deepcopy_unless_found(recalled, object_pointer, object_class, is_atomic, memo)
+    }
+}
+
+#[inline(never)]
+unsafe fn deepcopy_recall_unindexed<M: Memo>(
+    object_pointer: *mut PyObject,
+    object_class: *mut PyTypeObject,
+    is_atomic: bool,
+    memo: &mut M,
+) -> PyResult {
+    unsafe {
+        if M::RECALL_CAN_ERROR {
+            object_pointer.incref();
+        }
+        let recalled = memo.recall(object_pointer);
+        let result = deepcopy_unless_found(recalled, object_pointer, object_class, is_atomic, memo);
+        if M::RECALL_CAN_ERROR {
+            object_pointer.decref();
+        }
+        result
     }
 }
 
@@ -189,10 +239,34 @@ pub unsafe fn deepcopy<R: PyRef, M: Memo>(object: R, memo: &mut M) -> PyResult {
             return Some(object.into_atomic_return());
         }
 
-        let result = deepcopy_recall(object_pointer, object_class, memo);
+        // We don't want to check all uncommon atomic types before the most likely
+        // candidates like builtin containers. Checking issubclass flag is fast enough
+        // to make sure that we won't.
+        let is_atomic =
+            !object_class.is_list_tuple_or_dict_subclass() && is_postmemo_atomic::<M>(object_class);
+        if is_atomic && !memo.may_remember_atomic() {
+            return Some(object.into_atomic_return());
+        }
+
+        let result = deepcopy_recall(object_pointer, object_class, is_atomic, memo);
         object.release();
         result
     }
+}
+
+#[cfg(Py_GIL_DISABLED)]
+#[inline(always)]
+unsafe fn item_at(list: *mut PyListObject, index: Py_ssize_t) -> Option<Donated> {
+    unsafe {
+        let item = list.get_owned_check_bounds(index);
+        (!item.is_null()).then_some(Donated(item))
+    }
+}
+
+#[cfg(not(Py_GIL_DISABLED))]
+#[inline(always)]
+unsafe fn item_at(list: *mut PyListObject, index: Py_ssize_t) -> Option<Borrowed> {
+    unsafe { (index < list.length()).then(|| Borrowed(list.get_borrowed_unchecked(index))) }
 }
 
 impl PyDeepCopy for *mut PyListObject {
@@ -215,8 +289,7 @@ impl PyDeepCopy for *mut PyListObject {
             }
 
             for i in 0..sz {
-                let item = self.get_owned_check_bounds(i);
-                if unlikely(item.is_null()) {
+                let Some(item) = item_at(self, i) else {
                     py::err::set_string(
                         PyExc_RuntimeError,
                         crate::cstr!("list changed size during iteration"),
@@ -224,9 +297,9 @@ impl PyDeepCopy for *mut PyListObject {
                     memo.forget(self, &probe);
                     copied.decref();
                     return None;
-                }
+                };
 
-                let item_copy = deepcopy(Donated(item), memo);
+                let item_copy = deepcopy(item, memo);
 
                 let Some(item_copy) = item_copy else {
                     memo.forget(self, &probe);
@@ -307,6 +380,53 @@ impl PyDeepCopy for *mut PyTupleObject {
     }
 }
 
+#[inline(always)]
+unsafe fn deepcopy_pair<K: PyRef, V: PyRef, M: Memo>(
+    key: K,
+    value: V,
+    memo: &mut M,
+) -> Option<(NonNull<PyObject>, NonNull<PyObject>)> {
+    unsafe {
+        let Some(key_copy) = deepcopy(key, memo) else {
+            value.release();
+            return None;
+        };
+        let Some(value_copy) = deepcopy(value, memo) else {
+            key_copy.decref();
+            return None;
+        };
+        Some((key_copy, value_copy))
+    }
+}
+
+#[cfg(Py_GIL_DISABLED)]
+#[inline(always)]
+unsafe fn deepcopy_dict_item<M: Memo>(
+    key: *mut PyObject,
+    value: *mut PyObject,
+    memo: &mut M,
+) -> Option<(NonNull<PyObject>, NonNull<PyObject>)> {
+    unsafe { deepcopy_pair(Donated(key), Donated(value), memo) }
+}
+
+#[cfg(not(Py_GIL_DISABLED))]
+#[inline(always)]
+unsafe fn deepcopy_dict_item<M: Memo>(
+    key: *mut PyObject,
+    value: *mut PyObject,
+    memo: &mut M,
+) -> Option<(NonNull<PyObject>, NonNull<PyObject>)> {
+    unsafe {
+        let copying_key_runs_no_code = !M::RECALL_CAN_ERROR && key.class().is_literal_immutable();
+        if likely(copying_key_runs_no_code) {
+            deepcopy_pair(Borrowed(key), Borrowed(value), memo)
+        } else {
+            value.incref();
+            deepcopy_pair(Borrowed(key), Donated(value), memo)
+        }
+    }
+}
+
 impl PyDeepCopy for *mut PyDictObject {
     #[inline(never)]
     unsafe fn deepcopy<M: Memo>(self, memo: &mut M, probe: M::Probe) -> PyResult {
@@ -325,15 +445,7 @@ impl PyDeepCopy for *mut PyDictObject {
                     return None;
                 };
 
-                let Some(key_copy) = deepcopy(Donated(key), memo) else {
-                    value.decref();
-                    memo.forget(self, &probe);
-                    copied.decref();
-                    return None;
-                };
-
-                let Some(val_copy) = deepcopy(Donated(value), memo) else {
-                    key_copy.decref();
+                let Some((key_copy, val_copy)) = deepcopy_dict_item(key, value, memo) else {
                     memo.forget(self, &probe);
                     copied.decref();
                     return None;

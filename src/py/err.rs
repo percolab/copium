@@ -13,6 +13,12 @@ pub unsafe fn set_string<E: PyTypeInfo>(exception: *mut E, message: &CStr) {
     pyo3_ffi::PyErr_SetString(exception as *mut PyObject, message.as_ptr())
 }
 
+#[cold]
+pub unsafe fn no_memory() -> Status {
+    pyo3_ffi::PyErr_NoMemory();
+    Status(-1)
+}
+
 macro_rules! format {
     ($exception:expr, $format_string:expr $(, $argument:expr )* $(,)?) => {{
         #[allow(unused_unsafe)]

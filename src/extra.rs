@@ -1,6 +1,8 @@
+use std::hint::unlikely;
 use std::ptr;
 
 use crate::deepcopy::{self, Borrowed};
+use crate::memo;
 use crate::py::{self, *};
 
 unsafe extern "C" fn py_replicate(
@@ -60,9 +62,13 @@ unsafe extern "C" fn py_replicate(
         };
 
         for i in 0..n as Py_ssize_t {
-            let memo = crate::memo::pymemo_alloc();
+            let memo = memo::acquire_memo();
+            if unlikely(memo.is_null()) {
+                out.decref();
+                return ptr::null_mut();
+            }
             let copy = deepcopy::deepcopy(Borrowed(obj), &mut *memo);
-            (*memo).reset();
+            memo::release_memo(memo);
             let Some(copy) = copy else {
                 out.decref();
                 return ptr::null_mut();
