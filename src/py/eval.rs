@@ -1,7 +1,7 @@
 use pyo3_ffi::*;
 use std::ffi::CStr;
 
-use super::{IntoPyPtr, PyTypeInfo};
+use super::IntoPyPtr;
 
 #[inline(always)]
 pub unsafe fn builtins() -> *mut PyDictObject {

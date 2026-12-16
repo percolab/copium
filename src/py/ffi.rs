@@ -1,9 +1,4 @@
-#![allow(dead_code)]
-#![allow(non_snake_case)]
-#![allow(unused_imports)]
-#![allow(unused_unsafe)]
-
-use core::ffi::{c_char, CStr};
+use core::ffi::c_char;
 use libc::c_ulong;
 use std::os::raw::c_int;
 
@@ -11,16 +6,15 @@ use std::os::raw::c_int;
 use core::sync::atomic::Ordering;
 
 pub use pyo3_ffi::{
-    _PyWeakref_RefType, vectorcallfunc, visitproc, PyBaseObject_Type, PyBool_Type,
-    PyByteArrayObject, PyByteArray_Type, PyBytes_Type, PyCFunction_Type, PyCodeObject, PyCode_Type,
-    PyComplex_Type, PyDictObject, PyDict_Type, PyEllipsis_Type, PyExc_AssertionError,
-    PyExc_AttributeError, PyExc_IndexError, PyExc_KeyError, PyExc_RecursionError,
-    PyExc_RuntimeError, PyExc_SystemError, PyExc_TypeError, PyExc_UserWarning, PyExc_ValueError,
-    PyFloat_Type, PyFrameObject, PyFrame_Type, PyFrozenSet_Type, PyFunction_Type, PyListObject,
-    PyList_Type, PyLongObject, PyLong_Type, PyMappingMethods, PyMethodDef, PyMethodDefPointer,
-    PyModuleDef, PyModuleDef_HEAD_INIT, PyModuleDef_Slot, PyObject, PyProperty_Type, PyRange_Type,
-    PySequenceMethods, PySetObject, PySet_Type, PySliceObject, PySlice_Type, PyTupleObject,
-    PyTuple_Type, PyTypeObject, PyType_Type, PyUnicodeObject, PyUnicode_Type, Py_None,
+    _PyWeakref_RefType, vectorcallfunc, visitproc, PyBaseObject_Type, PyByteArrayObject,
+    PyByteArray_Type, PyCodeObject, PyCode_Type, PyDictObject, PyDict_Type, PyEllipsis_Type,
+    PyExc_AssertionError, PyExc_AttributeError, PyExc_IndexError, PyExc_KeyError,
+    PyExc_RecursionError, PyExc_RuntimeError, PyExc_SystemError, PyExc_TypeError,
+    PyExc_UserWarning, PyExc_ValueError, PyFrameObject, PyFrame_Type, PyFrozenSet_Type,
+    PyListObject, PyList_Type, PyLongObject, PyLong_Type, PyMappingMethods, PyMethodDef,
+    PyMethodDefPointer, PyModuleDef, PyModuleDef_HEAD_INIT, PyModuleDef_Slot, PyObject,
+    PyProperty_Type, PySequenceMethods, PySetObject, PySet_Type, PySliceObject, PySlice_Type,
+    PyTupleObject, PyTuple_Type, PyTypeObject, PyType_Type, PyUnicodeObject, PyUnicode_Type,
     Py_TPFLAGS_DEFAULT, Py_TPFLAGS_HAVE_GC, Py_eval_input, Py_file_input, Py_hash_t, Py_mod_exec,
     Py_ssize_t, METH_FASTCALL, METH_KEYWORDS, METH_NOARGS, METH_O, PY_SSIZE_T_MAX,
 };

@@ -15,15 +15,6 @@ pub struct Presence(pub c_int);
 
 impl Status {
     #[inline(always)]
-    pub fn ok(self) -> Option<()> {
-        if likely(self.0 >= 0) {
-            Some(())
-        } else {
-            None
-        }
-    }
-
-    #[inline(always)]
     pub fn failed(self) -> bool {
         unlikely(self.0 < 0)
     }

@@ -50,7 +50,6 @@ pub unsafe trait PyObjectPtr: Sized {
     }
     unsafe fn set_attr<N: IntoPyPtr, V: IntoPyPtr>(self, name: N, value: V) -> Status;
     unsafe fn set_attr_cstr<V: PyTypeInfo>(self, name: &CStr, value: *mut V) -> Status;
-    unsafe fn del_attr<N: PyTypeInfo>(self, name: *mut N) -> c_int;
     unsafe fn del_attr_cstr(self, name: &CStr) -> c_int;
     unsafe fn has_attr_cstr(self, name: &CStr) -> bool;
 
@@ -64,7 +63,6 @@ pub unsafe trait PyObjectPtr: Sized {
     ) -> *mut PyObject;
 
     unsafe fn setitem<K: IntoPyPtr, V: IntoPyPtr>(self, key: K, value: V) -> Status;
-    unsafe fn getitem<K: IntoPyPtr>(self, key: K) -> *mut PyObject;
     unsafe fn get_iter(self) -> *mut PyObject;
     unsafe fn iter_next(self) -> *mut PyObject;
     unsafe fn fast_sequence(self, message: &CStr) -> *mut PyObject;
@@ -169,11 +167,6 @@ unsafe impl<T: PyTypeInfo> PyObjectPtr for *mut T {
     }
 
     #[inline(always)]
-    unsafe fn del_attr<N: PyTypeInfo>(self, name: *mut N) -> c_int {
-        pyo3_ffi::PyObject_SetAttr(self.into_ptr(), name as *mut PyObject, ptr::null_mut())
-    }
-
-    #[inline(always)]
     unsafe fn del_attr_cstr(self, name: &CStr) -> c_int {
         pyo3_ffi::PyObject_DelAttrString(self.into_ptr(), name.as_ptr())
     }
@@ -214,11 +207,6 @@ unsafe impl<T: PyTypeInfo> PyObjectPtr for *mut T {
             key.into_ptr(),
             value.into_ptr(),
         ))
-    }
-
-    #[inline(always)]
-    unsafe fn getitem<K: IntoPyPtr>(self, key: K) -> *mut PyObject {
-        pyo3_ffi::PyObject_GetItem(self.into_ptr(), key.into_ptr())
     }
 
     #[inline(always)]
@@ -396,11 +384,6 @@ unsafe impl<T: PyTypeInfo> PyObjectPtr for NonNull<T> {
     }
 
     #[inline(always)]
-    unsafe fn del_attr<N: PyTypeInfo>(self, name: *mut N) -> c_int {
-        pyo3_ffi::PyObject_SetAttr(self.into_ptr(), name as *mut PyObject, ptr::null_mut())
-    }
-
-    #[inline(always)]
     unsafe fn del_attr_cstr(self, name: &CStr) -> c_int {
         pyo3_ffi::PyObject_DelAttrString(self.into_ptr(), name.as_ptr())
     }
@@ -441,11 +424,6 @@ unsafe impl<T: PyTypeInfo> PyObjectPtr for NonNull<T> {
             key.into_ptr(),
             value.into_ptr(),
         ))
-    }
-
-    #[inline(always)]
-    unsafe fn getitem<K: IntoPyPtr>(self, key: K) -> *mut PyObject {
-        pyo3_ffi::PyObject_GetItem(self.into_ptr(), key.into_ptr())
     }
 
     #[inline(always)]

@@ -163,14 +163,6 @@ pub unsafe fn resolve_path(path: &str) -> *mut PyObject {
     cur
 }
 
-pub unsafe fn resolve_path_optional(path: &str) -> *mut PyObject {
-    let result = unsafe { resolve_path(path) };
-    if result.is_null() {
-        unsafe { py::err::clear() };
-    }
-    result
-}
-
 unsafe fn make_globals() -> *mut PyDictObject {
     unsafe {
         let Some(globals) = py::dict::new() else {
@@ -286,58 +278,29 @@ macro_rules! py_str {
     }};
 }
 
-#[doc(hidden)]
 #[macro_export]
-macro_rules! __py_obj_body {
-    (required, $path:literal, $SLOT:ident) => {
-        unsafe {
-            let val = $crate::cache::resolve_path($path);
-            if val.is_null() {
-                return -1;
-            }
-            $SLOT.set(val);
-            0
-        }
+macro_rules! py_obj {
+    ($path:literal) => {
+        $crate::py_obj!($crate::py::PyObject, $path)
     };
-    (optional, $path:literal, $SLOT:ident) => {
-        unsafe {
-            let val = $crate::cache::resolve_path_optional($path);
-            $SLOT.set(val);
-            0
-        }
-    };
-}
-
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __py_obj_impl {
-    ($mode:ident, $cast:ty, $path:literal) => {{
+    ($T:ty, $path:literal) => {{
         static SLOT: $crate::cache::PtrSlot = $crate::cache::PtrSlot::new();
 
         unsafe fn __init() -> ::std::os::raw::c_int {
-            $crate::__py_obj_body!($mode, $path, SLOT)
+            unsafe {
+                let val = $crate::cache::resolve_path($path);
+                if val.is_null() {
+                    return -1;
+                }
+                SLOT.set(val);
+                0
+            }
         }
 
         ::inventory::submit! { $crate::cache::ObjEntry { init_fn: __init } }
 
-        SLOT.get() as $cast
+        SLOT.get() as *mut $T
     }};
-}
-
-#[macro_export]
-macro_rules! py_obj {
-    ($path:literal) => {
-        $crate::__py_obj_impl!(required, *mut $crate::py::PyObject, $path)
-    };
-    (? $path:literal) => {
-        $crate::__py_obj_impl!(optional, *mut $crate::py::PyObject, $path)
-    };
-    ($T:ty, $path:literal) => {
-        $crate::__py_obj_impl!(required, *mut $T, $path)
-    };
-    (? $T:ty, $path:literal) => {
-        $crate::__py_obj_impl!(optional, *mut $T, $path)
-    };
 }
 
 #[macro_export]

@@ -1,5 +1,4 @@
 use pyo3_ffi::*;
-use std::os::raw::c_int;
 use std::ptr::NonNull;
 
 use super::{IntoPyPtr, Status};
